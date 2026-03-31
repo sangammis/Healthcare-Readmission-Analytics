@@ -23,8 +23,11 @@ from xgboost import XGBClassifier
 base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 raw_path = os.path.join(base_dir, "data", "raw", "diabetes_130_raw.csv")
-log_file = os.path.join(base_dir, "logs", "pipeline.log")
 
+processed_dir = os.path.join(base_dir, "data", "processed")
+os.makedirs(processed_dir, exist_ok=True)
+
+log_file = os.path.join(base_dir, "logs", "pipeline.log")
 os.makedirs(os.path.dirname(log_file), exist_ok=True)
 
 logging.basicConfig(
@@ -35,30 +38,17 @@ logging.basicConfig(
 
 # ------------------ LOAD DATA ------------------
 def load_data(path):
-    try:
-        df = pd.read_csv(path)
-        logging.info("Data loaded successfully")
-        return df
-    except Exception as e:
-        logging.error(f"Error loading data: {e}")
-        raise
+    df = pd.read_csv(path)
+    logging.info("Data loaded successfully")
+    return df
 
 # ------------------ CLEAN DATA ------------------
-
 def clean_data(df):
-    df = df.copy()  # Safe copy
-
+    df = df.copy()
     df.replace("?", np.nan, inplace=True)
+    return df  # Let pipeline handle imputation
 
-    for col in df.columns:
-        if df[col].dtype in ['int64', 'float64']:
-            df[col] = df[col].fillna(df[col].median())
-        else:
-            df[col] = df[col].fillna("Unknown")
-
-    logging.info("Data cleaned")
-    return df
-# ------------------ PREPROCESSING PIPELINE ------------------
+# ------------------ PREPROCESSING ------------------
 def get_preprocessing_pipeline(X):
     cat_cols = X.select_dtypes(include=['object', 'category']).columns
     num_cols = X.select_dtypes(include=['int64', 'float64']).columns
@@ -69,6 +59,7 @@ def get_preprocessing_pipeline(X):
     ])
 
     cat_pipeline = Pipeline([
+        ('imputer', SimpleImputer(strategy='constant', fill_value='Unknown')),
         ('encoder', OneHotEncoder(handle_unknown='ignore', sparse_output=False))
     ])
 
@@ -79,7 +70,31 @@ def get_preprocessing_pipeline(X):
 
     return preprocessor
 
-# ------------------ TRAIN & EVALUATE ------------------
+# ------------------ SAVE PROCESSED DATA ------------------
+def save_processed_data(preprocessor, X_train, X_test, y_train, y_test, base_dir):
+
+    processed_dir = os.path.join(base_dir, "data", "processed")
+    os.makedirs(processed_dir, exist_ok=True)
+
+    # Transform using TRAIN-FITTED preprocessor
+    X_train_processed = preprocessor.transform(X_train)
+    X_test_processed = preprocessor.transform(X_test)
+
+    # Convert to DataFrame
+    X_train_df = pd.DataFrame(X_train_processed)
+    X_test_df = pd.DataFrame(X_test_processed)
+
+    # Add target
+    X_train_df["target"] = y_train.reset_index(drop=True)
+    X_test_df["target"] = y_test.reset_index(drop=True)
+
+    # Save
+    X_train_df.to_csv(os.path.join(processed_dir, "train_processed.csv"), index=False)
+    X_test_df.to_csv(os.path.join(processed_dir, "test_processed.csv"), index=False)
+
+    logging.info("Processed train/test data saved successfully")
+
+# ------------------ EVALUATION ------------------
 def evaluate_model(model, X_test, y_test):
     preds = model.predict(X_test)
     probs = model.predict_proba(X_test)[:, 1]
@@ -98,33 +113,47 @@ def main():
     df = load_data(raw_path)
     df = clean_data(df)
 
-    # Target Encoding
+    # Target encoding
     df['readmitted'] = df['readmitted'].apply(lambda x: 1 if x == '<30' else 0)
 
     X = df.drop("readmitted", axis=1)
     y = df["readmitted"]
 
+    # SPLIT (leakage prevention step 1)
     X_train, X_test, y_train, y_test = train_test_split(
         X, y, test_size=0.2, random_state=42
     )
 
     preprocessor = get_preprocessing_pipeline(X_train)
 
-    # ------------------ MODELS ------------------
     models = {
         "Logistic Regression": LogisticRegression(max_iter=1000),
         "XGBoost": XGBClassifier(eval_metric='logloss')
     }
 
     for name, model in models.items():
+
         pipeline = Pipeline([
             ('preprocessor', preprocessor),
             ('model', model)
         ])
 
         logging.info(f"Training {name}")
-        pipeline.fit(X_train, y_train)
+        pipeline.fit(X_train, y_train)  # leakage prevention step 2
 
+        # SAVE PROCESSED DATA (after fitting)
+        preprocessor_fitted = pipeline.named_steps['preprocessor']
+
+        save_processed_data(
+            preprocessor_fitted,
+            X_train,
+            X_test,
+            y_train,
+            y_test,
+            base_dir
+        )
+
+        # Evaluate
         acc, precision, recall, roc_auc = evaluate_model(pipeline, X_test, y_test)
 
         print(f"\n{name} Results:")

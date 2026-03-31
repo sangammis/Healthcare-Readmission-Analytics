@@ -17,3 +17,14 @@
 2026-03-31 23:06:17,206 : INFO : Training XGBoost
 2026-03-31 23:07:15,747 : INFO : Processed train/test data saved successfully
 2026-03-31 23:07:16,209 : INFO : XGBoost -> Acc:0.8879335757099341, Prec:0.5149253731343284, Recall:0.030196936542669583, AUC:0.6776169952938729
+2026-03-31 23:26:24,826 : INFO : Pipeline started
+2026-03-31 23:26:25,091 : INFO : Data loaded successfully
+2026-03-31 23:26:25,324 : INFO : Training Logistic Regression
+2026-03-31 23:37:39,881 : INFO : Pipeline started
+2026-03-31 23:37:40,102 : INFO : Data loaded successfully
+2026-03-31 23:37:40,329 : INFO : Training Logistic Regression
+2026-03-31 23:46:32,271 : INFO : Processed train/test data saved successfully
+2026-03-31 23:46:32,706 : INFO : Logistic Regression -> Acc:0.8870492286528446, Prec:0.4186046511627907, Recall:0.01575492341356674, AUC:0.6459860105917833
+2026-03-31 23:46:32,706 : INFO : Training XGBoost
+2026-03-31 23:47:32,519 : INFO : Processed train/test data saved successfully
+2026-03-31 23:47:33,017 : INFO : XGBoost -> Acc:0.8879335757099341, Prec:0.5149253731343284, Recall:0.030196936542669583, AUC:0.6776169952938729

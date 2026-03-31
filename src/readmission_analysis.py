@@ -4,134 +4,136 @@ import os
 import logging
 
 from sklearn.model_selection import train_test_split
-from sklearn.preprocessing import LabelEncoder
-from sklearn.metrics import accuracy_score
+from sklearn.preprocessing import StandardScaler, OneHotEncoder
+from sklearn.impute import SimpleImputer
+from sklearn.compose import ColumnTransformer
+from sklearn.pipeline import Pipeline
+
+from sklearn.metrics import (
+    accuracy_score,
+    precision_score,
+    recall_score,
+    roc_auc_score
+)
+
 from sklearn.linear_model import LogisticRegression
 from xgboost import XGBClassifier
 
+# ------------------ PATHS & LOGGING ------------------
 base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-# data path
-raw_dir = os.path.join(base_dir, 'data', 'raw')
-os.makedirs(raw_dir, exist_ok = True)
-raw_path = os.path.join(raw_dir, "diabetes_130_raw.csv")
+raw_path = os.path.join(base_dir, "data", "raw", "diabetes_130_raw.csv")
+log_file = os.path.join(base_dir, "logs", "pipeline.log")
 
-processed_dir = os.path.join(base_dir, 'data', 'processed')
-os.makedirs(processed_dir, exist_ok = True)
-processed_path = os.path.join(processed_dir, "processed_diabetes_130.csv")
-
-log_dir = os.path.join(base_dir, "logs")
-os.makedirs(log_dir, exist_ok = True)
-
-log_file = os.path.join(log_dir, "pipeline.log")
-
-# logging
+os.makedirs(os.path.dirname(log_file), exist_ok=True)
 
 logging.basicConfig(
-    filename = log_file,
-    level = logging.INFO,
-    format = "%(asctime)s : %(levelname)s : %(message)s"
+    filename=log_file,
+    level=logging.INFO,
+    format="%(asctime)s : %(levelname)s : %(message)s"
 )
 
-# load data
+# ------------------ LOAD DATA ------------------
 def load_data(path):
     try:
         df = pd.read_csv(path)
         logging.info("Data loaded successfully")
         return df
     except Exception as e:
-        logging.error(f"Error loading data : {e}")
+        logging.error(f"Error loading data: {e}")
         raise
 
-# clean data
+# ------------------ CLEAN DATA ------------------
+
 def clean_data(df):
-    df.replace("?", np.nan, inplace = True)
-    df = df.ffill()
-    df = df.fillna("Unknown")
-    logging.info("Data Cleaned")
-    return df
+    df = df.copy()  # Safe copy
 
-# Feature Engineering
-def feature_engineering(df, is_train = True, encoders = None):
-    """
-    Standardizes feature encoding to avoid data leakage.
-    """
-    df = df.copy() # Avoid SettingWithCopyWarning
-    
-    if encoders is None:
-        encoders = {}
-    
-    cat_cols = df.select_dtypes(include = ['object', 'category']).columns
+    df.replace("?", np.nan, inplace=True)
 
-    for col in cat_cols:
-        if is_train:
-            le = LabelEncoder()
-            df[col] = le.fit_transform(df[col].astype(str))
-            encoders[col] = le
+    for col in df.columns:
+        if df[col].dtype in ['int64', 'float64']:
+            df[col] = df[col].fillna(df[col].median())
         else:
-            le = encoders.get(col)
-            if le is None:
-                continue
-            # Handle unseen labels in test set by mapping to the first known class
-            df[col] = df[col].astype(str).map(lambda s: s if s in le.classes_ else le.classes_[0])
-            df[col] = le.transform(df[col])
-            
-    logging.info(f"Feature Engineering: Encoded {len(cat_cols)} categorical columns.")
-    return df, encoders
-# Train Model
-def train_models(X_train, y_train, X_test, y_test):
+            df[col] = df[col].fillna("Unknown")
 
-    # Logistic Regression
-    lr = LogisticRegression(max_iter=2000)
-    lr.fit(X_train,y_train)
-    pred_lr = lr.predict(X_test)
-    
-    logging.info(f"LR Accuracy: {accuracy_score(y_test, pred_lr)}")
+    logging.info("Data cleaned")
+    return df
+# ------------------ PREPROCESSING PIPELINE ------------------
+def get_preprocessing_pipeline(X):
+    cat_cols = X.select_dtypes(include=['object', 'category']).columns
+    num_cols = X.select_dtypes(include=['int64', 'float64']).columns
 
-    #XGBoost
-    xgb = XGBClassifier(eval_metric = 'logloss')
-    xgb.fit(X_train, y_train)
-    pred_xgb = xgb.predict(X_test)
+    num_pipeline = Pipeline([
+        ('imputer', SimpleImputer(strategy='median')),
+        ('scaler', StandardScaler())
+    ])
 
-    logging.info(f"XGB Accuracy : {accuracy_score(y_test, pred_xgb)}")
+    cat_pipeline = Pipeline([
+        ('encoder', OneHotEncoder(handle_unknown='ignore', sparse_output=False))
+    ])
 
-    return lr, xgb
+    preprocessor = ColumnTransformer([
+        ('num', num_pipeline, num_cols),
+        ('cat', cat_pipeline, cat_cols)
+    ])
 
+    return preprocessor
 
+# ------------------ TRAIN & EVALUATE ------------------
+def evaluate_model(model, X_test, y_test):
+    preds = model.predict(X_test)
+    probs = model.predict_proba(X_test)[:, 1]
 
-# save data
-def save_processed_data(df, path):
-    df.to_csv(path, index = False)
-    logging.info("Processed data saved")
+    acc = accuracy_score(y_test, preds)
+    precision = precision_score(y_test, preds)
+    recall = recall_score(y_test, preds)
+    roc_auc = roc_auc_score(y_test, probs)
 
-# main
+    return acc, precision, recall, roc_auc
+
+# ------------------ MAIN ------------------
 def main():
-    logging.info("Healthcare pipeline started")
+    logging.info("Pipeline started")
 
     df = load_data(raw_path)
     df = clean_data(df)
 
-    # Encoded target first
-
+    # Target Encoding
     df['readmitted'] = df['readmitted'].apply(lambda x: 1 if x == '<30' else 0)
 
-    save_processed_data(df, processed_path)
-
-    # Split BEFORE encoding to prevent leakage
-    X = df.drop("readmitted", axis = 1)
+    X = df.drop("readmitted", axis=1)
     y = df["readmitted"]
-    X_train_raw, X_test_raw, y_train, y_test = train_test_split(
-        X, y, test_size = 0.2, random_state = 42
+
+    X_train, X_test, y_train, y_test = train_test_split(
+        X, y, test_size=0.2, random_state=42
     )
 
-   # Encode Train and Test separately
-    X_train, encoders = feature_engineering(X_train_raw, is_train=True)
-    X_test, _ = feature_engineering(X_test_raw, is_train=False, encoders=encoders)
+    preprocessor = get_preprocessing_pipeline(X_train)
 
-    # Train and Evaluate
-    lr_model, xgb_model = train_models(X_train, y_train, X_test, y_test)
+    # ------------------ MODELS ------------------
+    models = {
+        "Logistic Regression": LogisticRegression(max_iter=1000),
+        "XGBoost": XGBClassifier(eval_metric='logloss')
+    }
 
-    logging.info("Healthcare pipeline completed")
+    for name, model in models.items():
+        pipeline = Pipeline([
+            ('preprocessor', preprocessor),
+            ('model', model)
+        ])
+
+        logging.info(f"Training {name}")
+        pipeline.fit(X_train, y_train)
+
+        acc, precision, recall, roc_auc = evaluate_model(pipeline, X_test, y_test)
+
+        print(f"\n{name} Results:")
+        print(f"Accuracy: {acc:.4f}")
+        print(f"Precision: {precision:.4f}")
+        print(f"Recall: {recall:.4f}")
+        print(f"ROC-AUC: {roc_auc:.4f}")
+
+        logging.info(f"{name} -> Acc:{acc}, Prec:{precision}, Recall:{recall}, AUC:{roc_auc}")
 
 if __name__ == "__main__":
     main()

@@ -62,8 +62,13 @@ def test_preprocessor_excludes_identifiers_and_target():
     transformer = build_preprocessor(frame)
     transformed = transformer.fit_transform(frame)
     assert transformed.shape[0] == len(frame)
-    assert "patient_nbr" not in transformer.feature_names_in_
-    assert "encounter_id" not in transformer.feature_names_in_
+    selected_columns = set()
+    for _, _, columns in transformer.transformers:
+        selected_columns.update(columns)
+    assert "patient_nbr" not in selected_columns
+    assert "encounter_id" not in selected_columns
+    assert "target_early_readmission" not in selected_columns
+    assert "readmitted" not in selected_columns
 
 
 def test_validation_reports_required_columns_and_duplicates():

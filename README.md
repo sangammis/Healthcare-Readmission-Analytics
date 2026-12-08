@@ -1,157 +1,87 @@
 # Healthcare Readmission Analytics
 
-## Overview
+A retrospective healthcare analytics and machine-learning project using the
+Diabetes 130-US Hospitals encounter dataset. The repository is being upgraded
+incrementally while preserving the original exploratory analysis and Power BI
+dashboard.
 
-This project analyzes hospital patient data to understand **readmission patterns** and identify key factors influencing **30-day readmissions**.
+> **Research limitation:** the source label is dataset-defined. This project
+> does not have exact subsequent readmission timestamps to independently
+> establish a strict 30-day outcome. The current target is therefore described
+> as the **dataset-defined early-readmission outcome**, not a verified
+> 30-day prediction. This is a research and decision-support prototype, not a
+> clinical decision system.
 
-It combines:
+## Current scope
 
-* Exploratory Data Analysis (EDA)
-* Machine Learning (Logistic Regression & XGBoost)
-* Interactive Dashboard (Power BI)
+- Exploratory analysis retained from the original project.
+- Data contract and dataset validation utilities.
+- Patient-level grouped train/validation/test partitioning.
+- Leakage-aware preprocessing blueprint.
+- Existing Power BI dashboard assets retained.
+- Future phases will add PostgreSQL, Docker Compose, dbt, orchestration,
+  broader model benchmarking, MLflow, FastAPI and an AI-assisted interface.
 
-The goal is to provide **data-driven insights** that can help hospitals reduce readmission rates and improve patient care.
+## Target and prediction point
 
----
+Prediction timing: **at discharge**.
 
-## Business Problem
+| Source `readmitted` value | Binary target |
+|---|---:|
+| `<30` | 1 |
+| `>30` | 0 |
+| `NO` | 0 |
+| Missing / unrecognized | Excluded and reported |
 
-Hospital readmissions are costly and often preventable.
+The target contract and feature-availability caveats are documented in
+[`docs/data_contract.md`](docs/data_contract.md).
 
-This project answers:
+## Phase 1 — Data foundation
 
-* Which patients are more likely to be readmitted?
-* How do demographics and treatments impact readmission?
-* What factors increase hospital stay and risk?
+The reusable implementation is in `src/data_foundation.py`.
 
----
+### Validate the raw CSV
 
-## Dataset
+From the repository root, install the dependencies and run:
 
-* Source: Healthcare (Diabetes Readmission Dataset)
-* Records: 100,000+ patient encounters
-* Features include:
+```bash
+python -m pip install -r requirements.txt
+python scripts/validate_data.py
+```
 
-  * Demographics: `age`, `gender`, `race`
-  * Clinical: `diag_1`, `diag_2`, `num_medications`
-  * Hospitalization: `time_in_hospital`, `admission_type_id`
-  * Target: `readmitted`
+The default command reads `data/raw/diabetes_130_raw.csv` and writes
+`reports/data_validation.json`. The report includes schema differences,
+missing values, target-label counts, duplicate encounter identifiers and
+missing patient identifiers.
 
----
+You can override the paths:
 
-## Tech Stack
+```bash
+python scripts/validate_data.py --input path/to/data.csv --output reports/my_report.json
+```
 
-* Python: Pandas, NumPy, Matplotlib, Seaborn
-* Machine Learning: Scikit-learn, XGBoost
-* Visualization: Power BI
-* Environment: Virtual Environment (venv)
-* Version Control: Git & GitHub
+### Run tests
 
----
+```bash
+python -m pytest -q
+```
 
-## Exploratory Data Analysis (EDA)
+The tests use synthetic data to check target mapping, exclusion of unknown
+labels, patient separation across partitions and identifier exclusion from
+preprocessing feature selection.
 
-Key analyses performed:
+## Existing Power BI dashboard
 
-* Age distribution of patients
-* Gender & race-based insights
-* Hospital stay duration vs readmission
-* Medication and diagnosis patterns
+The original dashboard and screenshots remain under `powerbi/`. The dashboard
+will be reviewed for alignment with the clarified target definition in a
+later integration phase.
 
-### Key Insights
+## Repository development workflow
 
-* Patients with longer hospital stays have higher readmission risk
-* Certain age groups show significantly higher readmission rates
-* Medication count and inpatient visits correlate with readmission
+Work is performed on feature branches. The default `main` branch is not
+modified directly. Phase changes are reviewed before merging.
 
----
+## Project documentation
 
-## Machine Learning Models
-
-### Logistic Regression
-
-* Baseline model
-* Interpretable coefficients
-
-### XGBoost (Final Model)
-
-* Handles non-linear relationships
-* Better performance on structured healthcare data
-
-### Evaluation Metrics
-
-* Accuracy
-* Precision / Recall
-* ROC-AUC Score
-
----
-
-## Power BI Dashboard
-
-The dashboard provides:
-
-* KPI Metrics (Total Patients, Readmission Rate)
-
-![01](powerbi/Screenshot1.png)
-![02](powerbi/Screenshot2.png)
-
-* Demographic Analysis (Age, Gender)
-
-![03](powerbi/Screenshot3.png)
-![04](powerbi/Screenshot4.png)
-
-* Readmission Trends
-
-![05](powerbi/Screenshot5.png)
-
-* Interactive Filters (Slicers)
-
----
-
-## Setup Instructions
-
-### 1. Clone the repository
-
-cd healthcare_readmission_analytics
-
-
-### 2. Create virtual environment
-
-python3 -m venv venv
-source venv/bin/activate
-
-
-### 3. Install dependencies
-
-pip install -r requirements.txt
-
-
-### 4. Run Jupyter Notebook
-
-python3 -m notebook
-
----
-
-##  Results
-
-* Identified key drivers of patient readmission
-* Built predictive models for classification
-* Delivered business insights via interactive dashboard
-
----
-
-##  Business Impact
-
-* Helps hospitals reduce readmission penalties
-* Supports better patient monitoring strategies
-* Enables data-driven healthcare decisions
-
----
-
-##  Future Improvements
-
-* Feature engineering (clinical risk scoring)
-* Model deployment (API)
-* Real-time analytics integration
-
-
+- [Data contract](docs/data_contract.md)
+- [Phase 1 audit](docs/phase_1_audit.md)

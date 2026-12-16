@@ -80,3 +80,39 @@ def test_validation_reports_required_columns_and_duplicates():
     report = validate_dataset(frame)
     assert "age" in report["missing_required_columns"]
     assert report["duplicate_encounter_id_rows"] == 1
+
+
+def test_missing_marker_normalization_trims_whitespace():
+    from src.data_foundation import normalize_missing_values
+
+    frame = pd.DataFrame({"race": [" Caucasian ", " ? ", "", "Asian"]})
+    normalized = normalize_missing_values(frame)
+    assert normalized["race"].iloc[0] == "Caucasian"
+    assert pd.isna(normalized["race"].iloc[1])
+    assert pd.isna(normalized["race"].iloc[2])
+
+
+def test_validation_marks_duplicate_and_missing_identifiers_as_blocking():
+    frame = pd.DataFrame({
+        "encounter_id": [1, 1, None],
+        "patient_nbr": [10, None, 12],
+        "readmitted": ["<30", "NO", "UNKNOWN"],
+    })
+    report = validate_dataset(frame)
+    assert report["validation_status"] == "failed"
+    assert report["duplicate_encounter_id_rows"] == 1
+    assert report["missing_encounter_id_rows"] == 1
+    assert report["missing_patient_id_rows"] == 1
+    assert report["unrecognized_target_label_rows"] == 1
+
+
+def test_validation_detects_invalid_non_negative_counts():
+    frame = pd.DataFrame({
+        "encounter_id": [1],
+        "patient_nbr": [10],
+        "readmitted": ["NO"],
+        "num_medications": [-2],
+    })
+    report = validate_dataset(frame)
+    assert report["numeric_range_violations"]["num_medications"] == 1
+    assert report["validation_status"] == "failed"

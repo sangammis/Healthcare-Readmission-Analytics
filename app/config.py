@@ -2,6 +2,7 @@
 from functools import lru_cache
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+
 class Settings(BaseSettings):
     app_name: str = "Healthcare Readmission Intelligence Platform"
     environment: str = "local"
@@ -22,7 +23,9 @@ class Settings(BaseSettings):
     auth_token_minutes: int = 60
     enable_nl2sql: bool = False
     enable_rag: bool = False
-    nl2sql_allowed_tables: str = "hospital_kpis,readmission_predictions,readmission_encounters"
+    # These defaults correspond to the actual dbt models in this repository.
+    nl2sql_schema: str = "analytics"
+    nl2sql_allowed_tables: str = "mart_readmission_kpis,stg_diabetes_encounters"
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
@@ -31,9 +34,16 @@ class Settings(BaseSettings):
             return {"conninfo": self.database_url, "connect_timeout": 3}
         if not all([self.db_host, self.db_password]):
             raise RuntimeError("Database configuration is incomplete")
-        return {"host": self.db_host, "port": self.db_port, "dbname": self.db_name,
-                "user": self.db_user, "password": self.db_password, "connect_timeout": 3,
-                "sslmode": "require" if self.environment == "aws" else "prefer"}
+        return {
+            "host": self.db_host,
+            "port": self.db_port,
+            "dbname": self.db_name,
+            "user": self.db_user,
+            "password": self.db_password,
+            "connect_timeout": 3,
+            "sslmode": "require" if self.environment == "aws" else "prefer",
+        }
+
 
 @lru_cache
 def get_settings() -> Settings:

@@ -110,6 +110,7 @@ def platform_info(user: dict = Depends(current_user)):
         "role": user["role"],
         "nl2sql_enabled": settings.enable_nl2sql,
         "rag_enabled": settings.enable_rag,
+        "reranker_enabled": settings.enable_reranker,
         "prediction_enabled": settings.prediction_enabled,
         "nl2sql_schema": settings.nl2sql_schema,
         "nl2sql_allowed_tables": sorted(
@@ -140,9 +141,16 @@ def query_analytics(
         raise HTTPException(status_code=400, detail=str(exc))
     if result.get("error"):
         raise HTTPException(status_code=422, detail=result["error"])
+    metrics = result.get("llm_metrics", {})
     logger.info(
-        "nl2sql_completed username=%s row_count=%s",
-        user["username"], len(result.get("rows", [])),
+        "nl2sql_completed username=%s row_count=%s prompt_version=%s "
+        "prompt_tokens=%s completion_tokens=%s model_duration_ms=%s",
+        user["username"],
+        len(result.get("rows", [])),
+        metrics.get("prompt_version"),
+        metrics.get("prompt_tokens"),
+        metrics.get("completion_tokens"),
+        metrics.get("total_duration_ms"),
     )
     return result
 
@@ -172,9 +180,16 @@ def ask_knowledge(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+    metrics = result.get("llm_metrics", {})
     logger.info(
-        "rag_completed username=%s citation_count=%s",
-        user["username"], len(result.get("citations", [])),
+        "rag_completed username=%s citation_count=%s prompt_version=%s "
+        "prompt_tokens=%s completion_tokens=%s model_duration_ms=%s",
+        user["username"],
+        len(result.get("citations", [])),
+        metrics.get("prompt_version"),
+        metrics.get("prompt_tokens"),
+        metrics.get("completion_tokens"),
+        metrics.get("total_duration_ms"),
     )
     return result
 

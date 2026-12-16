@@ -233,7 +233,14 @@ def run_benchmark(
     X_test = test.drop(columns=["target_early_readmission"])
 
     results = {}
-    fitted_models = {}
+    selected_name = None
+    selected_pipeline = None
+    selected_threshold = None
+    best_validation_key = None
+
+    # Retain only the current validation leader. Keeping all 11 fitted pipelines
+    # in memory can exhaust RAM on a laptop and provides no benefit after each
+    # candidate's validation metrics have been recorded.
     for name, estimator in build_models(y_train).items():
         pipeline = Pipeline([
             ("preprocessor", build_preprocessor(train)),
@@ -251,18 +258,21 @@ def run_benchmark(
             "validation_threshold": threshold,
             "validation_metrics": validation_metrics,
         }
-        fitted_models[name] = pipeline
+        validation_key = (
+            validation_metrics["pr_auc_average_precision"],
+            validation_metrics["f1"],
+        )
+        if best_validation_key is None or validation_key > best_validation_key:
+            selected_name = name
+            selected_pipeline = pipeline
+            selected_threshold = threshold
+            best_validation_key = validation_key
+        del pipeline
+
+    if selected_pipeline is None or selected_name is None or selected_threshold is None:
+        raise RuntimeError("No model candidate completed validation successfully")
 
     # Model choice is made using validation PR-AUC, not the held-out test set.
-    selected_name = max(
-        results,
-        key=lambda name: (
-            results[name]["validation_metrics"]["pr_auc_average_precision"],
-            results[name]["validation_metrics"]["f1"],
-        ),
-    )
-    selected_pipeline = fitted_models[selected_name]
-    selected_threshold = results[selected_name]["validation_threshold"]
     test_scores, test_probabilities = _scores(selected_pipeline, X_test)
     test_metrics = calculate_metrics(
         y_test, test_scores, selected_threshold, test_probabilities

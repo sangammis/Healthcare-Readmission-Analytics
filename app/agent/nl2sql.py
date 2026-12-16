@@ -11,6 +11,7 @@ from langgraph.graph import END, StateGraph
 from sqlglot import exp
 
 from app.config import get_settings
+from app.prompts import NL2SQL_PROMPT_VERSION, build_nl2sql_prompt
 
 ALLOWED_FUNCTIONS = {
     "COUNT", "SUM", "AVG", "MIN", "MAX", "ROUND", "COALESCE",
@@ -27,6 +28,7 @@ class QueryState(TypedDict, total=False):
     rows: list[dict[str, Any]]
     columns: list[str]
     error: str
+    llm_metrics: dict[str, Any]
 
 
 def _allowed_tables() -> set[str]:
@@ -133,14 +135,10 @@ def _schema_node(state: QueryState) -> QueryState:
 
 def _generate_node(state: QueryState) -> QueryState:
     settings = get_settings()
-    prompt = (
-        "Generate exactly one PostgreSQL SELECT query. Use only the supplied "
-        "schema-qualified tables and columns. Do not use DDL, DML, system "
-        "catalogs, comments, SELECT INTO, row locks, or unlisted functions. "
-        "Return SQL only, without markdown. The query is independently validated.\n"
-        f"SCHEMA:\n{state.get('schema', '')}\n"
-        f"QUESTION:\n{state['question']}\n"
-        f"PREVIOUS VALIDATION ERROR:\n{state.get('validation_error', 'none')}\nSQL:"
+    prompt = build_nl2sql_prompt(
+        state.get("schema", ""),
+        state["question"],
+        state.get("validation_error", "none"),
     )
     response = requests.post(
         f"{settings.ollama_base_url.rstrip('/')}/api/generate",
@@ -148,7 +146,20 @@ def _generate_node(state: QueryState) -> QueryState:
         timeout=90,
     )
     response.raise_for_status()
-    return {"sql": response.json().get("response", "").strip()}
+    payload = response.json()
+    return {
+        "sql": payload.get("response", "").strip(),
+        "llm_metrics": {
+            "model": settings.model_name,
+            "prompt_version": NL2SQL_PROMPT_VERSION,
+            "prompt_tokens": payload.get("prompt_eval_count"),
+            "completion_tokens": payload.get("eval_count"),
+            "total_duration_ms": (
+                round(payload["total_duration"] / 1_000_000, 2)
+                if payload.get("total_duration") is not None else None
+            ),
+        },
+    }
 
 
 def _validate_node(state: QueryState) -> QueryState:
@@ -232,4 +243,5 @@ def run_nl2sql(question: str) -> dict[str, Any]:
         "columns": result.get("columns", []),
         "rows": result.get("rows", []),
         "error": result.get("error"),
+        "llm_metrics": result.get("llm_metrics", {}),
     }

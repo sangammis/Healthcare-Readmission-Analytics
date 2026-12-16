@@ -20,6 +20,10 @@ class Settings(BaseSettings):
     model_name: str = "qwen2.5:3b"
     jwt_secret: str | None = None
     auth_token_minutes: int = 60
+    enable_nl2sql: bool = False
+    enable_rag: bool = False
+    nl2sql_allowed_tables: str = "hospital_kpis,readmission_predictions,readmission_encounters"
+    embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     def database_connection_kwargs(self) -> dict[str, object]:

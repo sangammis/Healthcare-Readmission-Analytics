@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     auth_token_minutes: int = 60
     enable_nl2sql: bool = False
     enable_rag: bool = False
+    enable_reranker: bool = False
+    reranker_model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
     prediction_enabled: bool = False
     model_artifact_path: str = "reports/best_readmission_model.joblib"
     # These defaults correspond to the actual dbt models in this repository.

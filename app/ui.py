@@ -222,6 +222,9 @@ with predictions:
                         columns=excluded,
                         errors="ignore",
                     )
+                    model_features = model_features.astype(object).where(
+                        pd.notna(model_features), None
+                    )
                     response = api_request(
                         "POST",
                         "/api/v1/predict/batch",

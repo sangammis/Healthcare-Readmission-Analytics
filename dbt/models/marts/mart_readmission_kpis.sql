@@ -10,3 +10,4 @@ select
 from {{ ref('stg_diabetes_encounters') }}
 where target_early_readmission is not null
 group by admission_type_id, discharge_disposition_id
+having count(*) >= 30

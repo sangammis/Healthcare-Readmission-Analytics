@@ -1,0 +1,4 @@
+# Optional local RAG dependencies; install only when enabling document retrieval.
+-r requirements-app.txt
+sentence-transformers>=3.3,<6
+pypdf>=5,<7

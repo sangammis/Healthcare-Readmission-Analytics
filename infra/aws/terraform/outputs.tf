@@ -16,6 +16,18 @@ output "ecr_ui_repository" {
 output "ecs_cluster_name" {
   value = aws_ecs_cluster.main.name
 }
+output "ecs_api_service_name" {
+  value = aws_ecs_service.api.name
+}
+output "ecs_ui_service_name" {
+  value = aws_ecs_service.ui.name
+}
+output "ecs_api_task_family" {
+  value = aws_ecs_task_definition.api.family
+}
+output "ecs_ui_task_family" {
+  value = aws_ecs_task_definition.ui.family
+}
 output "database_endpoint" {
   value = aws_db_instance.main.address
 }

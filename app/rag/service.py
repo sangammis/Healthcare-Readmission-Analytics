@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
+import hashlib
 import json
 
 import psycopg
@@ -73,12 +74,19 @@ def ingest_document(path: str | Path) -> int:
     model = _embedding_model()
     vectors = model.encode(chunks, normalize_embeddings=True)
     settings = get_settings()
+    source_path = str(source.resolve())
+    file_hash = hashlib.sha256(source.read_bytes()).hexdigest()
+    source_key = hashlib.sha256(
+        f"{source_path}:{file_hash}".encode("utf-8")
+    ).hexdigest()[:10]
+    source_name = f"{source.stem}-{source_key}{source.suffix}"
     with psycopg.connect(**settings.database_connection_kwargs()) as connection:
         register_vector(connection)
         with connection.cursor() as cursor:
+            # Re-ingesting a changed file at the same path replaces its old chunks.
             cursor.execute(
-                "DELETE FROM knowledge_chunks WHERE source_name = %s",
-                (source.name,),
+                "DELETE FROM knowledge_chunks WHERE source_path = %s",
+                (source_path,),
             )
             for index, (chunk, vector) in enumerate(zip(chunks, vectors)):
                 cursor.execute(
@@ -88,13 +96,14 @@ def ingest_document(path: str | Path) -> int:
                     VALUES (%s, %s, %s, %s, %s::jsonb, %s)
                     """,
                     (
-                        source.name,
-                        str(source),
+                        source_name,
+                        source_path,
                         index,
                         chunk,
                         json.dumps({
                             "filename": source.name,
                             "file_type": source.suffix.lower(),
+                            "sha256": file_hash,
                         }),
                         vector,
                     ),

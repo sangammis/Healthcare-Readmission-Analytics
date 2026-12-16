@@ -61,6 +61,11 @@ def test_full_benchmark_pipeline_on_small_synthetic_dataset(tmp_path, monkeypatc
     report = run_benchmark(source, report_path, model_path)
     artifact = joblib.load(model_path)
 
+    from app.prediction import predict_batch
+    monkeypatch.setattr("app.prediction._load_model_artifact", lambda: artifact)
+    sample_features = frame.loc[0, artifact["feature_columns"]].to_dict()
+    prediction = predict_batch([sample_features])
+
     assert len(report["models"]) == 11
     assert report["selected_model"] in report["models"]
     assert "pr_auc_average_precision" in report["selected_model_test_metrics"]
@@ -69,3 +74,5 @@ def test_full_benchmark_pipeline_on_small_synthetic_dataset(tmp_path, monkeypatc
     assert "patient_nbr" not in artifact["feature_columns"]
     assert "encounter_id" not in artifact["feature_columns"]
     assert "readmitted" not in artifact["feature_columns"]
+    assert len(prediction["predictions"]) == 1
+    assert prediction["predictions"][0]["early_readmission_class"] in (0, 1)

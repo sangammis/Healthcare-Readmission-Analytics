@@ -1,4 +1,3 @@
-# Optional PostgreSQL/dbt transformation tooling.
--r requirements.txt
-dbt-core>=1.8,<2
-dbt-postgres>=1.8,<2
+# Optional application/data utilities plus dbt Core and PostgreSQL adapter.
+-r requirements-app.txt
+-r requirements-dbt.txt

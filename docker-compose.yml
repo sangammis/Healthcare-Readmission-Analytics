@@ -25,6 +25,7 @@ services:
       DB_NAME: healthcare
       DB_USER: healthcare_app
       DB_PASSWORD: ${POSTGRES_PASSWORD:-change_me_local_only}
+      JWT_SECRET: ${JWT_SECRET}
     ports: ["127.0.0.1:8000:8000"]
     depends_on:
       postgres: {condition: service_healthy}
@@ -38,7 +39,7 @@ services:
     build: {context: ., dockerfile: Dockerfile.ui}
     env_file: .env
     environment: {ENVIRONMENT: local, API_BASE_URL: http://api:8000}
-    ports: ["127.0.0.1:8501:8501"]
+    ports: ["8501:8501"]
     depends_on:
       api: {condition: service_healthy}
     restart: unless-stopped

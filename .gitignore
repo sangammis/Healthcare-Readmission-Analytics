@@ -31,7 +31,6 @@ data/interim/
 data/processed/
 ml/artifacts/
 *.log
-# Generated validation reports
 reports/data_validation.json
 
 # Terraform state and local deployment variables

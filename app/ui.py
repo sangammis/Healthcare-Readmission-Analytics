@@ -75,8 +75,8 @@ with st.sidebar:
         st.session_state.access_token = None
         st.rerun()
 
-overview, analytics, knowledge = st.tabs(
-    ["Platform overview", "Ask analytics", "Knowledge assistant"]
+overview, analytics, knowledge, predictions = st.tabs(
+    ["Platform overview", "Ask analytics", "Knowledge assistant", "Batch predictions"]
 )
 
 with overview:
@@ -178,3 +178,81 @@ with knowledge:
                         st.error(result.json().get("detail", "Knowledge query failed."))
                 except requests.RequestException:
                     st.error("The knowledge service or local model is unavailable.")
+
+
+with predictions:
+    st.subheader("Batch readmission model scoring")
+    st.caption(
+        "Upload up to 500 encounter rows containing the selected model's input "
+        "features. Identifier and outcome columns are removed before sending "
+        "features to the API."
+    )
+    st.warning(
+        "Research prototype only. Scores are not independently verified 30-day "
+        "risks, clinical assessments or treatment recommendations. Do not upload "
+        "real patient information or protected health information."
+    )
+    if platform["role"] not in {"admin", "analyst"}:
+        st.warning("Your viewer role does not have permission to run predictions.")
+    elif not platform["prediction_enabled"]:
+        st.info(
+            "Prediction serving is disabled. Train the benchmark model, enable "
+            "INSTALL_MODEL_SERVING and PREDICTION_ENABLED, then rebuild the API."
+        )
+    else:
+        prediction_file = st.file_uploader(
+            "Encounter feature CSV",
+            type=["csv"],
+            help="Maximum 500 rows per request.",
+        )
+        if prediction_file is not None:
+            try:
+                input_frame = pd.read_csv(prediction_file)
+                st.write(f"Loaded {len(input_frame):,} rows.")
+                if len(input_frame) > 500:
+                    st.error("Please split the file into batches of 500 rows or fewer.")
+                elif st.button("Generate predictions", type="primary"):
+                    excluded = [
+                        "encounter_id",
+                        "patient_nbr",
+                        "readmitted",
+                        "target_early_readmission",
+                    ]
+                    model_features = input_frame.drop(
+                        columns=excluded,
+                        errors="ignore",
+                    )
+                    response = api_request(
+                        "POST",
+                        "/api/v1/predict/batch",
+                        json={"records": model_features.to_dict(orient="records")},
+                    )
+                    if response.ok:
+                        payload = response.json()
+                        prediction_frame = pd.DataFrame(payload["predictions"])
+                        result_frame = pd.concat(
+                            [
+                                input_frame.reset_index(drop=True),
+                                prediction_frame.drop(columns=["row_index"]),
+                            ],
+                            axis=1,
+                        )
+                        st.write(f"Model: **{payload['model_name']}**")
+                        st.caption(
+                            f"Threshold: {payload['threshold']:.5f} · "
+                            f"Score type: {payload['score_type']}"
+                        )
+                        st.dataframe(result_frame, use_container_width=True)
+                        st.download_button(
+                            "Download prediction results",
+                            result_frame.to_csv(index=False).encode("utf-8"),
+                            file_name="readmission_predictions.csv",
+                            mime="text/csv",
+                        )
+                        st.caption(payload["warning"])
+                    else:
+                        st.error(response.json().get("detail", "Prediction request failed."))
+            except (pd.errors.ParserError, UnicodeDecodeError):
+                st.error("The uploaded file could not be read as a valid CSV.")
+            except requests.RequestException:
+                st.error("The prediction API is unavailable.")

@@ -22,7 +22,6 @@ from sklearn.ensemble import (
 )
 from sklearn.linear_model import (
     LogisticRegression,
-    PassiveAggressiveClassifier,
     RidgeClassifier,
     SGDClassifier,
 )
@@ -76,8 +75,15 @@ def build_models(y_train: pd.Series) -> dict:
             loss="log_loss", class_weight="balanced", max_iter=1500,
             tol=1e-3, random_state=42,
         ),
-        "Passive Aggressive": PassiveAggressiveClassifier(
-            class_weight="balanced", max_iter=1500, tol=1e-3, random_state=42
+        "Passive Aggressive": SGDClassifier(
+            loss="hinge",
+            penalty=None,
+            learning_rate="pa1",
+            eta0=1.0,
+            class_weight="balanced",
+            max_iter=1500,
+            tol=1e-3,
+            random_state=42,
         ),
         "Linear SVM": LinearSVC(
             class_weight="balanced", max_iter=5000, random_state=42

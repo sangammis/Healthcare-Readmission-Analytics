@@ -3,7 +3,9 @@ import logging
 import time
 import uuid
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request, HTTPException, status
+from pydantic import BaseModel, Field
+from app.auth import authenticate_user, create_access_token, current_user
 from fastapi.responses import JSONResponse
 from app.config import get_settings
 from app.db import check_database
@@ -45,7 +47,26 @@ def readiness():
         logger.warning("readiness_check_failed error_type=%s", type(exc).__name__)
         return JSONResponse(status_code=503, content={"status": "not_ready", "database": "unavailable"})
 
+class LoginRequest(BaseModel):
+    username: str = Field(min_length=1, max_length=120)
+    password: str = Field(min_length=1, max_length=256)
+
+@app.post("/api/v1/auth/login", tags=["authentication"])
+def login(payload: LoginRequest):
+    if not settings.jwt_secret:
+        raise HTTPException(status_code=503, detail="Authentication is not configured")
+    user = authenticate_user(payload.username, payload.password)
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid username or password")
+    return {"access_token": create_access_token(user["username"], user["role"]),
+            "token_type": "bearer", "expires_in_minutes": settings.auth_token_minutes}
+
+@app.get("/api/v1/auth/me", tags=["authentication"])
+def who_am_i(user: dict = Depends(current_user)):
+    return user
+
 @app.get("/api/v1/platform", tags=["platform"])
-def platform_info():
+def platform_info(user: dict = Depends(current_user)):
     return {"name": settings.app_name, "environment": settings.environment,
-            "model_provider": settings.model_provider, "cloud_storage_configured": bool(settings.s3_bucket)}
+            "model_provider": settings.model_provider, "cloud_storage_configured": bool(settings.s3_bucket),
+            "authenticated_user": user["username"], "role": user["role"]}

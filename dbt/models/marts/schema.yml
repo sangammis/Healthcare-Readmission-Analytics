@@ -1,8 +1,44 @@
 version: 2
 models:
   - name: mart_readmission_kpis
-    description: Aggregate readmission KPIs for reporting; excludes unknown outcomes.
+    description: Aggregate admission/discharge KPIs; groups with fewer than 30 encounters are suppressed.
     columns:
+      - name: eligible_encounters
+        tests: [not_null]
+      - name: early_readmission_rate
+        tests: [not_null]
+  - name: mart_readmission_by_age
+    description: Aggregate readmission outcomes by age band; groups under 30 are suppressed.
+    columns:
+      - name: age_band
+        tests: [not_null]
+      - name: eligible_encounters
+        tests: [not_null]
+      - name: early_readmission_rate
+        tests: [not_null]
+  - name: mart_readmission_by_gender
+    description: Aggregate readmission outcomes by gender; groups under 30 are suppressed.
+    columns:
+      - name: gender
+        tests: [not_null]
+      - name: eligible_encounters
+        tests: [not_null]
+      - name: early_readmission_rate
+        tests: [not_null]
+  - name: mart_readmission_by_race
+    description: Aggregate readmission outcomes by race; groups under 30 are suppressed.
+    columns:
+      - name: race
+        tests: [not_null]
+      - name: eligible_encounters
+        tests: [not_null]
+      - name: early_readmission_rate
+        tests: [not_null]
+  - name: mart_readmission_by_length_of_stay
+    description: Aggregate readmission outcomes by length of stay; groups under 30 are suppressed.
+    columns:
+      - name: length_of_stay_days
+        tests: [not_null]
       - name: eligible_encounters
         tests: [not_null]
       - name: early_readmission_rate

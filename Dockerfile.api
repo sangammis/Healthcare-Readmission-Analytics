@@ -4,9 +4,12 @@ WORKDIR /app
 RUN addgroup --system app && adduser --system --ingroup app app
 COPY requirements-app.txt ./requirements-app.txt
 COPY requirements-ai.txt ./requirements-ai.txt
+COPY requirements-model-serving.txt ./requirements-model-serving.txt
 RUN pip install --no-cache-dir -r requirements-app.txt
 ARG INSTALL_AI=false
+ARG INSTALL_MODEL_SERVING=false
 RUN if [ "$INSTALL_AI" = "true" ]; then pip install --no-cache-dir -r requirements-ai.txt; fi
+RUN if [ "$INSTALL_MODEL_SERVING" = "true" ]; then pip install --no-cache-dir -r requirements-model-serving.txt; fi
 COPY app ./app
 COPY src ./src
 COPY scripts ./scripts

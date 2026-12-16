@@ -130,6 +130,8 @@ with analytics:
                         st.code(payload.get("sql") or "-- no SQL returned", language="sql")
                         rows = payload.get("rows", [])
                         st.metric("Rows returned", len(rows))
+                        if payload.get("llm_metrics"):
+                            st.caption(f"Local model telemetry: {payload['llm_metrics']}")
                         if rows:
                             st.dataframe(pd.DataFrame(rows), use_container_width=True)
                         else:
@@ -167,6 +169,8 @@ with knowledge:
                     if result.ok:
                         payload = result.json()
                         st.markdown(payload.get("answer", "No answer returned."))
+                        if payload.get("llm_metrics"):
+                            st.caption(f"Local model telemetry: {payload['llm_metrics']}")
                         citations = payload.get("citations", [])
                         if citations:
                             st.markdown("**Retrieved sources**")

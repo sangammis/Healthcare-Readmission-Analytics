@@ -40,3 +40,15 @@ reports/data_validation.json
 terraform.tfvars
 !terraform.tfvars.example
 crash.log
+
+
+# Generated model, experiment and orchestration artifacts
+reports/
+mlruns/
+mlartifacts/
+dbt/target/
+dbt/logs/
+dbt/dbt_packages/
+airflow/logs/
+airflow/airflow.cfg
+airflow/webserver_config.py

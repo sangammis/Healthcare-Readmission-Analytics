@@ -10,4 +10,5 @@ models:
       - name: target_early_readmission
         tests:
           - accepted_values:
-              values: [0, 1]
+              arguments:
+                values: [0, 1]

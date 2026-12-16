@@ -1,0 +1,9 @@
+version: 2
+models:
+  - name: mart_readmission_kpis
+    description: Aggregate readmission KPIs for reporting; excludes unknown outcomes.
+    columns:
+      - name: eligible_encounters
+        tests: [not_null]
+      - name: early_readmission_rate
+        tests: [not_null]

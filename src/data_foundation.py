@@ -107,11 +107,29 @@ def validate_dataset(frame: pd.DataFrame) -> dict[str, Any]:
     if TARGET_COLUMN in normalized.columns and labels.isin(VALID_LABELS).sum() == 0:
         blocking_issues.append("No recognized target labels are available")
 
+    identifier_type_violations: dict[str, int] = {}
+    parsed_identifiers: dict[str, pd.Series] = {}
+    for column in (ENCOUNTER_ID_COLUMN, PATIENT_ID_COLUMN):
+        if column not in normalized.columns:
+            continue
+        parsed = pd.to_numeric(normalized[column], errors="coerce")
+        invalid = int((normalized[column].notna() & parsed.isna()).sum())
+        non_integer = int((parsed.notna() & (parsed % 1 != 0)).sum())
+        non_positive = int((parsed.notna() & (parsed <= 0)).sum())
+        if invalid or non_integer or non_positive:
+            identifier_type_violations[column] = invalid + non_integer + non_positive
+            blocking_issues.append(
+                f"{column} has {invalid} non-numeric, {non_integer} non-integer "
+                f"and {non_positive} non-positive values"
+            )
+        parsed_identifiers[column] = parsed
+
     duplicate_encounters = None
     missing_encounter_ids = None
     if ENCOUNTER_ID_COLUMN in normalized.columns:
         encounter_ids = normalized[ENCOUNTER_ID_COLUMN]
-        duplicate_encounters = int(encounter_ids.dropna().duplicated().sum())
+        parsed_encounters = parsed_identifiers[ENCOUNTER_ID_COLUMN]
+        duplicate_encounters = int(parsed_encounters.dropna().duplicated().sum())
         missing_encounter_ids = int(encounter_ids.isna().sum())
         if duplicate_encounters:
             blocking_issues.append(f"{duplicate_encounters} duplicate encounter IDs found")
@@ -125,9 +143,14 @@ def validate_dataset(frame: pd.DataFrame) -> dict[str, Any]:
         if missing_patient_ids:
             blocking_issues.append(f"{missing_patient_ids} patient IDs are missing")
     if {PATIENT_ID_COLUMN, ENCOUNTER_ID_COLUMN}.issubset(normalized.columns):
+        identifier_pairs = pd.DataFrame({
+            PATIENT_ID_COLUMN: parsed_identifiers[PATIENT_ID_COLUMN],
+            ENCOUNTER_ID_COLUMN: parsed_identifiers[ENCOUNTER_ID_COLUMN],
+        }).dropna()
         duplicate_patient_encounters = int(
-            normalized.dropna(subset=[PATIENT_ID_COLUMN, ENCOUNTER_ID_COLUMN])
-            .duplicated([PATIENT_ID_COLUMN, ENCOUNTER_ID_COLUMN]).sum()
+            identifier_pairs.duplicated(
+                [PATIENT_ID_COLUMN, ENCOUNTER_ID_COLUMN]
+            ).sum()
         )
         if duplicate_patient_encounters:
             blocking_issues.append(
@@ -135,16 +158,31 @@ def validate_dataset(frame: pd.DataFrame) -> dict[str, Any]:
             )
 
     numeric_range_violations: dict[str, int] = {}
+    numeric_parse_violations: dict[str, int] = {}
+    numeric_integer_violations: dict[str, int] = {}
     for column in NON_NEGATIVE_COUNT_COLUMNS | POSITIVE_COUNT_COLUMNS:
         if column not in normalized.columns:
             continue
-        numeric = pd.to_numeric(normalized[column], errors="coerce")
+        values = normalized[column]
+        numeric = pd.to_numeric(values, errors="coerce")
+        parse_errors = int((values.notna() & numeric.isna()).sum())
+        non_integer = int((numeric.notna() & (numeric % 1 != 0)).sum())
         minimum = 1 if column in POSITIVE_COUNT_COLUMNS else 0
-        invalid = int((numeric.notna() & (numeric < minimum)).sum())
-        if invalid:
-            numeric_range_violations[column] = invalid
+        out_of_range = int((numeric.notna() & (numeric < minimum)).sum())
+        if parse_errors:
+            numeric_parse_violations[column] = parse_errors
             blocking_issues.append(
-                f"{invalid} values in {column} are below the allowed minimum {minimum}"
+                f"{parse_errors} non-numeric values found in {column}"
+            )
+        if non_integer:
+            numeric_integer_violations[column] = non_integer
+            blocking_issues.append(
+                f"{non_integer} non-integer values found in {column}"
+            )
+        if out_of_range:
+            numeric_range_violations[column] = out_of_range
+            blocking_issues.append(
+                f"{out_of_range} values in {column} are below the allowed minimum {minimum}"
             )
 
     if unexpected_columns:
@@ -162,6 +200,9 @@ def validate_dataset(frame: pd.DataFrame) -> dict[str, Any]:
         "duplicate_patient_encounter_pairs": duplicate_patient_encounters,
         "missing_encounter_id_rows": missing_encounter_ids,
         "missing_patient_id_rows": missing_patient_ids,
+        "identifier_type_violations": identifier_type_violations,
+        "numeric_parse_violations": numeric_parse_violations,
+        "numeric_integer_violations": numeric_integer_violations,
         "numeric_range_violations": numeric_range_violations,
         "target_label_counts_including_missing": label_counts,
         "unrecognized_target_label_rows": unrecognized_labels,

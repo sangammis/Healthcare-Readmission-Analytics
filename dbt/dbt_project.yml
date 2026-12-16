@@ -3,11 +3,14 @@ version: "1.0.0"
 config-version: 2
 profile: healthcare_readmission
 model-paths: ["models"]
+macro-paths: ["macros"]
 test-paths: ["tests"]
 clean-targets: ["target", "dbt_packages"]
 models:
   healthcare_readmission_analytics:
     staging:
+      +schema: analytics_staging
       +materialized: view
     marts:
+      +schema: analytics
       +materialized: table

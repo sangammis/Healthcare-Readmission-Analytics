@@ -45,10 +45,10 @@ Identifiers are retained for traceability but must not be used as model
 predictors. dbt tests enforce encounter uniqueness, patient presence and
 accepted target values.
 
-The NL-to-SQL service is configured for the actual dbt outputs:
-`analytics.mart_readmission_kpis` and
-`analytics.stg_diabetes_encounters`. Update the environment allowlist only
-after reviewing a new model and its permissions.
+dbt writes staging views to `analytics_staging` and curated aggregate marts
+to `analytics`. The NL-to-SQL reader role is granted access only to the
+curated `analytics` schema; it does not have access to patient-level staging
+views. The custom schema macro intentionally keeps these two schemas separate.
 
 No encounter date exists in the source schema, so dbt does not claim a
 temporal cohort or temporal validation. Feature availability at discharge

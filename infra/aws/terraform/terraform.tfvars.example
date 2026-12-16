@@ -1,0 +1,9 @@
+aws_region = "ap-south-1"
+project_name = "healthcare-readmission"
+environment = "dev"
+# Replace with your trusted public IP/CIDR before applying.
+allowed_ingress_cidrs = ["203.0.113.10/32"]
+# Dev uses public subnets with SG ingress restricted to the ALB.
+assign_public_ip = true
+enable_nat_gateway = false
+enable_deletion_protection = false

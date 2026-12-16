@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     auth_token_minutes: int = 60
     enable_nl2sql: bool = False
     enable_rag: bool = False
+    prediction_enabled: bool = False
+    model_artifact_path: str = "reports/best_readmission_model.joblib"
     # These defaults correspond to the actual dbt models in this repository.
     nl2sql_schema: str = "analytics"
     nl2sql_allowed_tables: str = "mart_readmission_kpis,stg_diabetes_encounters"

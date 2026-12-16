@@ -133,3 +133,16 @@ def test_validation_report_records_source_checksum(tmp_path):
     report = write_validation_report(source, output)
     assert report["source_file_sha256"] == hashlib.sha256(source.read_bytes()).hexdigest()
     assert output.is_file()
+
+
+def test_validation_rejects_non_numeric_ids_and_count_fields():
+    frame = pd.DataFrame({
+        "encounter_id": ["not-an-id"],
+        "patient_nbr": [10],
+        "readmitted": ["NO"],
+        "num_medications": ["not-a-count"],
+    })
+    report = validate_dataset(frame)
+    assert report["identifier_type_violations"]["encounter_id"] == 1
+    assert report["numeric_parse_violations"]["num_medications"] == 1
+    assert report["validation_status"] == "failed"

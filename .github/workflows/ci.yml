@@ -98,16 +98,27 @@ jobs:
 
       - name: Verify restricted NL-to-SQL database role
         run: |
-          export PGPASSWORD=ci-only-not-a-real-secret
-          psql -h localhost -U healthcare_app -d healthcare \
-            -c "SET ROLE healthcare_nl2sql_reader; SELECT COUNT(*) FROM analytics.mart_readmission_kpis;"
-          if psql -h localhost -U healthcare_app -d healthcare \
-            -c "SET ROLE healthcare_nl2sql_reader; SELECT COUNT(*) FROM analytics_staging.stg_diabetes_encounters;"; then
-            echo "ERROR: restricted role unexpectedly accessed staging data"
-            exit 1
-          else
-            echo "Restricted role correctly denied access to patient-level staging data"
-          fi
+          python - <<'PY'
+          import psycopg
+          connection = psycopg.connect(
+              host="localhost", port=5432, dbname="healthcare",
+              user="healthcare_app", password="ci-only-not-a-real-secret"
+          )
+          try:
+              with connection.cursor() as cursor:
+                  cursor.execute("SET ROLE healthcare_nl2sql_reader")
+                  cursor.execute("SELECT COUNT(*) FROM analytics.mart_readmission_kpis")
+                  print("Aggregate mart rows visible to reader role:", cursor.fetchone()[0])
+                  try:
+                      cursor.execute("SELECT COUNT(*) FROM analytics_staging.stg_diabetes_encounters")
+                  except psycopg.errors.InsufficientPrivilege:
+                      connection.rollback()
+                      print("Restricted role correctly denied access to patient-level staging data")
+                  else:
+                      raise SystemExit("ERROR: restricted role unexpectedly accessed staging data")
+          finally:
+              connection.close()
+          PY
 
       - name: Build API image
         run: docker build -f Dockerfile.api -t healthcare-api:ci .

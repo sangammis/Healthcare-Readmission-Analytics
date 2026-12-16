@@ -1,6 +1,8 @@
-"""Apply idempotent platform SQL migrations using the configured database connection."""
+"""Apply ordered, version-tracked platform SQL migrations."""
 from pathlib import Path
+
 import psycopg
+
 from app.config import get_settings
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -9,9 +11,32 @@ MIGRATIONS = [
     ROOT / "sql/platform/001_auth.sql",
     ROOT / "sql/platform/002_knowledge.sql",
 ]
+
 with psycopg.connect(**get_settings().database_connection_kwargs()) as connection:
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS platform_schema_migrations (
+                version TEXT PRIMARY KEY,
+                applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+            """
+        )
     for migration in MIGRATIONS:
-        sql = migration.read_text(encoding="utf-8")
+        version = migration.name
         with connection.cursor() as cursor:
-            cursor.execute(sql)
-        print(f"Applied {migration.name}")
+            cursor.execute(
+                "SELECT 1 FROM platform_schema_migrations WHERE version = %s",
+                (version,),
+            )
+            if cursor.fetchone():
+                print(f"Skipped already-applied {version}")
+                continue
+            cursor.execute(migration.read_text(encoding="utf-8"))
+            cursor.execute(
+                "INSERT INTO platform_schema_migrations (version) VALUES (%s)",
+                (version,),
+            )
+        print(f"Applied {version}")
+
+print("Platform migrations are up to date.")

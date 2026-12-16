@@ -10,8 +10,9 @@ python src/model_benchmark.py \
 ```
 
 The benchmark evaluates 11 candidates: Logistic Regression, Decision Tree,
-Random Forest, Extra Trees, AdaBoost, SGD Logistic, Passive Aggressive,
-Linear SVM, Ridge Classifier, MLP Neural Network and XGBoost.
+Random Forest, Extra Trees, AdaBoost, SGD Logistic, Passive Aggressive
+(SGDClassifier PA-I implementation), Linear SVM, Ridge Classifier, MLP Neural
+Network and XGBoost.
 
 ## Validation and test discipline
 
@@ -63,7 +64,8 @@ PermutationExplainer based on the selected estimator. It reports mean
 absolute SHAP values for transformed features. SHAP describes model
 associations; it does not establish causality or clinical importance.
 
-Set `MLFLOW_TRACKING_URI` to log the benchmark report and selected model
+Set `MLFLOW_TRACKING_URI` to log nested validation runs for all candidates,
+the selected model's held-out test metrics, the benchmark report and model
 artifact. MLflow and SHAP are optional dependencies and need not be installed
 in the lean API/UI containers.
 

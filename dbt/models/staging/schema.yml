@@ -1,0 +1,13 @@
+version: 2
+models:
+  - name: stg_diabetes_encounters
+    description: Cleaned staging view; target retains dataset-defined early readmission semantics.
+    columns:
+      - name: encounter_id
+        tests: [not_null, unique]
+      - name: patient_nbr
+        tests: [not_null]
+      - name: target_early_readmission
+        tests:
+          - accepted_values:
+              values: [0, 1]

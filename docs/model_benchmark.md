@@ -1,32 +1,76 @@
 # Model benchmarking and evaluation
 
-Run the grouped benchmark after validating the source CSV:
+Run the patient-grouped benchmark after validating the source CSV:
 
-    python src/model_benchmark.py --input data/raw/diabetes_130_raw.csv --output reports/model_benchmark.json
+```bash
+python src/model_benchmark.py \
+  --input data/raw/diabetes_130_raw.csv \
+  --output reports/model_benchmark.json \
+  --model-output reports/best_readmission_model.joblib
+```
 
-The benchmark evaluates 11 models: Logistic Regression, Decision Tree, Random
-Forest, Extra Trees, AdaBoost, SGD Logistic, Passive Aggressive, Linear SVM,
-Ridge Classifier, MLP Neural Network and XGBoost.
+The benchmark evaluates 11 candidates: Logistic Regression, Decision Tree,
+Random Forest, Extra Trees, AdaBoost, SGD Logistic, Passive Aggressive,
+Linear SVM, Ridge Classifier, MLP Neural Network and XGBoost.
 
-It uses the shared Phase 1 target mapping and patient-grouped
-train/validation/test partitions. Preprocessing is fitted within each training
-pipeline. Both patient and encounter identifiers and the target are excluded
-from predictors. The validation partition selects an F1-oriented threshold;
-the held-out test partition reports accuracy, balanced accuracy, precision,
-recall, F1, specificity, ROC-AUC, PR-AUC/average precision, confusion-matrix
-counts and Brier score where probability outputs are available.
+## Validation and test discipline
 
-Class imbalance is handled through class weights for supported estimators and
-scale_pos_weight for XGBoost. Some estimators do not produce calibrated
-probabilities; their decision scores are used for ranking and threshold
-selection, and Brier score is omitted. Threshold selection is a research
-trade-off, not a clinical operating threshold.
+- Target mapping is shared with Phase 1: `<30` => 1, `>30` and `NO` => 0;
+  missing/unknown outcomes are excluded and reported.
+- Train, validation and test partitions are grouped by `patient_nbr`; the
+  same patient cannot occur in multiple partitions.
+- `patient_nbr`, `encounter_id`, source label and derived target are excluded
+  from model predictors.
+- Imputation, scaling and categorical encoding are fitted within each
+  training pipeline.
+- All 11 candidates are compared on validation data using PR-AUC
+  (average precision), with validation F1 as a tie-break.
+- The F1-oriented decision threshold is selected using validation data only.
+- Only the selected candidate is evaluated on the held-out test partition.
+  This avoids choosing a model by looking at test performance.
+- A split that leaves a partition with one class fails explicitly rather than
+  producing misleading ROC-AUC or threshold results.
 
-Set MLFLOW_TRACKING_URI to log the benchmark report as an MLflow artifact.
-MLflow is an optional dependency and should be installed in the experiment
-environment, not necessarily in the lean application containers.
+## Metrics
+
+The selected model's held-out test report includes accuracy, balanced accuracy,
+precision, recall, F1, specificity, ROC-AUC, PR-AUC/average precision,
+confusion-matrix counts and Brier score where probability outputs are
+available. Descriptive subgroup metrics are reported for gender, race and age;
+groups with fewer than 30 rows or only one class are flagged as insufficient.
+
+Brier score is a probability error measure, not proof that a model is
+calibrated. Several linear margin estimators do not produce probabilities, so
+their decision scores are used for ranking and threshold selection and Brier
+score is omitted. Probability calibration and decision-curve analysis remain
+separate evaluation work.
+
+## Model artifact and SHAP
+
+The selected pipeline and validation-derived threshold are saved as a joblib
+artifact. After installing optional ML dependencies:
+
+```bash
+pip install -r requirements-ml.txt
+python src/explain_model.py \
+  --model reports/best_readmission_model.joblib \
+  --input data/raw/diabetes_130_raw.csv \
+  --output reports/shap_summary.json
+```
+
+The SHAP script chooses TreeExplainer, LinearExplainer or a bounded
+PermutationExplainer based on the selected estimator. It reports mean
+absolute SHAP values for transformed features. SHAP describes model
+associations; it does not establish causality or clinical importance.
+
+Set `MLFLOW_TRACKING_URI` to log the benchmark report and selected model
+artifact. MLflow and SHAP are optional dependencies and need not be installed
+in the lean API/UI containers.
+
+## Research limitations
 
 The dataset has no encounter timestamp for a true temporal split and its label
 does not independently prove a 30-day outcome. Do not claim temporal
-generalization, calibration quality, clinical validity or patient outcome
-improvement from these experiments.
+generalization, clinical validity, calibrated risk, causal drivers or patient
+outcome improvement from these experiments. Prediction timing is at discharge,
+but each feature still needs a field-level availability review.

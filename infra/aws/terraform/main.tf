@@ -77,15 +77,6 @@ resource "aws_db_subnet_group" "main" {
 resource "aws_security_group" "alb" {
   name   = "${var.project_name}-alb"
   vpc_id = aws_vpc.main.id
-  dynamic "ingress" {
-    for_each = var.allowed_ingress_cidrs
-    content {
-      from_port   = 80
-      to_port     = 80
-      protocol    = "tcp"
-      cidr_blocks = [ingress.value]
-    }
-  }
   egress {
     from_port   = 0
     to_port     = 0
@@ -115,6 +106,26 @@ resource "aws_security_group" "app" {
     cidr_blocks = ["0.0.0.0/0"]
   }
 }
+resource "aws_security_group_rule" "alb_from_trusted_clients" {
+  type              = "ingress"
+  security_group_id = aws_security_group.alb.id
+  from_port         = 80
+  to_port           = 80
+  protocol          = "tcp"
+  cidr_blocks       = var.allowed_ingress_cidrs
+  description       = "HTTP access from explicitly approved client CIDRs"
+}
+
+resource "aws_security_group_rule" "alb_from_app_tasks" {
+  type                     = "ingress"
+  security_group_id        = aws_security_group.alb.id
+  from_port                = 80
+  to_port                  = 80
+  protocol                 = "tcp"
+  source_security_group_id = aws_security_group.app.id
+  description              = "Allow Streamlit tasks to reach the API through the ALB"
+}
+
 resource "aws_security_group" "db" {
   name   = "${var.project_name}-db"
   vpc_id = aws_vpc.main.id

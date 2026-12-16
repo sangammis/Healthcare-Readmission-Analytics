@@ -56,17 +56,17 @@ def build_models(y_train: pd.Series) -> dict:
     negatives = max(int((y_train == 0).sum()), 1)
     return {
         "Logistic Regression": LogisticRegression(
-            max_iter=1200, class_weight="balanced", n_jobs=-1
+            max_iter=1200, class_weight="balanced"
         ),
         "Decision Tree": DecisionTreeClassifier(
             class_weight="balanced", min_samples_leaf=20, random_state=42
         ),
         "Random Forest": RandomForestClassifier(
-            n_estimators=160, class_weight="balanced_subsample", n_jobs=-1,
+            n_estimators=160, class_weight="balanced_subsample", n_jobs=2,
             random_state=42, min_samples_leaf=5,
         ),
         "Extra Trees": ExtraTreesClassifier(
-            n_estimators=160, class_weight="balanced", n_jobs=-1,
+            n_estimators=160, class_weight="balanced", n_jobs=2,
             random_state=42, min_samples_leaf=5,
         ),
         "AdaBoost": AdaBoostClassifier(
@@ -89,13 +89,15 @@ def build_models(y_train: pd.Series) -> dict:
         "Ridge Classifier": RidgeClassifier(class_weight="balanced"),
         "MLP Neural Network": MLPClassifier(
             hidden_layer_sizes=(64, 32), max_iter=60,
-            early_stopping=True, random_state=42,
+            # The internal early-stopping split is row-based and can place
+            # encounters from one patient on both sides. Avoid that leakage.
+            early_stopping=False, random_state=42,
         ),
         "XGBoost": XGBClassifier(
             n_estimators=220, max_depth=4, learning_rate=0.05,
             subsample=0.8, colsample_bytree=0.8, reg_lambda=2,
             eval_metric="logloss", scale_pos_weight=negatives / positives,
-            tree_method="hist", n_jobs=-1, random_state=42,
+            tree_method="hist", n_jobs=2, random_state=42,
         ),
     }
 

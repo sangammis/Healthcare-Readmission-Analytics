@@ -29,10 +29,13 @@ def test_metrics_include_imbalance_aware_measures_and_confusion_counts():
     assert metrics["brier_score"] is not None
 
 
-def test_passive_aggressive_sgd_replacement_is_trainable():
+def test_passive_aggressive_classifier_is_trainable():
+    from sklearn.linear_model import PassiveAggressiveClassifier
+
     model = build_models(pd.Series([0, 0, 1, 1]))["Passive Aggressive"]
+    assert isinstance(model, PassiveAggressiveClassifier)
     model.fit(np.array([[0.0], [1.0], [2.0], [3.0]]), np.array([0, 0, 1, 1]))
-    assert model.learning_rate == "pa1"
+    assert model.n_iter_ > 0
 
 
 def test_full_benchmark_pipeline_on_small_synthetic_dataset(tmp_path, monkeypatch):

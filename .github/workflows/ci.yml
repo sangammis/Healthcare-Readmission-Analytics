@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: healthcare-readmission-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test-and-build:
     runs-on: ubuntu-latest
@@ -125,6 +129,9 @@ jobs:
 
       - name: Build UI image
         run: docker build -f Dockerfile.ui -t healthcare-ui:ci .
+
+      - name: Build optional Airflow image
+        run: docker build -f Dockerfile.airflow -t healthcare-airflow:ci .
 
       - name: Validate Docker Compose configuration
         run: |

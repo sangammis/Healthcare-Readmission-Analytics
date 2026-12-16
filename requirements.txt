@@ -34,3 +34,4 @@ boto3>=1.35,<2
 langgraph>=0.2,<2
 sqlglot>=25,<30
 pgvector>=0.3,<1
+PyJWT>=2.9,<3

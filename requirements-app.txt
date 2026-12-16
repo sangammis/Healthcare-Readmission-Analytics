@@ -1,0 +1,13 @@
+# Lean runtime dependencies for API and Streamlit containers.
+fastapi>=0.115,<1
+uvicorn[standard]>=0.30,<1
+pydantic-settings>=2.6,<3
+psycopg[binary]>=3.2,<4
+streamlit>=1.40,<2
+requests>=2.32,<3
+httpx>=0.27,<1
+boto3>=1.35,<2
+PyJWT>=2.9,<3
+langgraph>=0.2,<2
+sqlglot>=25,<30
+pgvector>=0.3,<1

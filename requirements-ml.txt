@@ -1,0 +1,4 @@
+# Optional model experiment tracking and explainability.
+-r requirements.txt
+mlflow>=2.17,<4
+shap>=0.46,<1

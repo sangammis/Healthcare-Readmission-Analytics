@@ -264,12 +264,18 @@ def run_benchmark(
 
     model_path = Path(model_output_path)
     model_path.parent.mkdir(parents=True, exist_ok=True)
+    selected_preprocessor = selected_pipeline.named_steps["preprocessor"]
+    required_feature_columns = []
+    for _, _, columns in selected_preprocessor.transformers_:
+        if isinstance(columns, (list, tuple, np.ndarray)):
+            required_feature_columns.extend(list(columns))
     joblib.dump(
         {
             "pipeline": selected_pipeline,
             "model_name": selected_name,
             "threshold": selected_threshold,
             "selection_metric": "validation_pr_auc_average_precision",
+            "feature_columns": required_feature_columns,
         },
         model_path,
     )

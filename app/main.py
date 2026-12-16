@@ -73,6 +73,10 @@ class QuestionRequest(BaseModel):
     question: str = Field(min_length=1, max_length=1500)
 
 
+class BatchPredictionRequest(BaseModel):
+    records: list[dict] = Field(min_length=1, max_length=500)
+
+
 @app.post("/api/v1/auth/login", tags=["authentication"])
 def login(payload: LoginRequest):
     if not settings.jwt_secret:
@@ -106,6 +110,7 @@ def platform_info(user: dict = Depends(current_user)):
         "role": user["role"],
         "nl2sql_enabled": settings.enable_nl2sql,
         "rag_enabled": settings.enable_rag,
+        "prediction_enabled": settings.prediction_enabled,
         "nl2sql_schema": settings.nl2sql_schema,
         "nl2sql_allowed_tables": sorted(
             name.strip() for name in settings.nl2sql_allowed_tables.split(",")
@@ -170,5 +175,31 @@ def ask_knowledge(
     logger.info(
         "rag_completed username=%s citation_count=%s",
         user["username"], len(result.get("citations", [])),
+    )
+    return result
+
+
+
+@app.post("/api/v1/predict/batch", tags=["prediction"])
+def predict_readmission_batch(
+    payload: BatchPredictionRequest,
+    user: dict = Depends(require_roles("admin", "analyst")),
+):
+    if not settings.prediction_enabled:
+        raise HTTPException(
+            status_code=503,
+            detail="Prediction serving is disabled. Train and mount the approved model artifact first.",
+        )
+    try:
+        from app.prediction import predict_batch
+        result = predict_batch(payload.records)
+    except (FileNotFoundError, RuntimeError, ImportError) as exc:
+        logger.warning("prediction_unavailable error_type=%s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    logger.info(
+        "prediction_batch_completed username=%s row_count=%s model=%s",
+        user["username"], len(result.get("predictions", [])), result.get("model_name"),
     )
     return result

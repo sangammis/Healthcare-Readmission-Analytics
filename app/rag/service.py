@@ -75,7 +75,11 @@ def ingest_document(path: str | Path) -> int:
     vectors = model.encode(chunks, normalize_embeddings=True)
     settings = get_settings()
     source_path = str(source.resolve())
-    file_hash = hashlib.sha256(source.read_bytes()).hexdigest()
+    digest = hashlib.sha256()
+    with source.open("rb") as source_file:
+        for block in iter(lambda: source_file.read(1024 * 1024), b""):
+            digest.update(block)
+    file_hash = digest.hexdigest()
     source_key = hashlib.sha256(
         f"{source_path}:{file_hash}".encode("utf-8")
     ).hexdigest()[:10]

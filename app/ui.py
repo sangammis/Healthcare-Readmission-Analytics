@@ -1,14 +1,38 @@
-"""Authenticated Streamlit shell for analyst users on a trusted local network."""
+"""Authenticated Streamlit workspace for analytics questions and knowledge retrieval."""
+import pandas as pd
 import requests
 import streamlit as st
+
 from app.config import get_settings
+
 settings = get_settings()
-st.set_page_config(page_title="Healthcare Readmission Intelligence", layout="wide")
+st.set_page_config(
+    page_title="Healthcare Readmission Intelligence",
+    page_icon="🏥",
+    layout="wide",
+)
 st.title("Healthcare Readmission Intelligence Platform")
-st.caption("Research and operational analytics prototype — not a clinical decision system.")
+st.caption(
+    "Retrospective analytics research prototype — not a clinical decision "
+    "or treatment recommendation system."
+)
 
 if "access_token" not in st.session_state:
     st.session_state.access_token = None
+
+
+def api_request(method: str, path: str, **kwargs):
+    headers = kwargs.pop("headers", {})
+    if st.session_state.access_token:
+        headers["Authorization"] = f"Bearer {st.session_state.access_token}"
+    return requests.request(
+        method,
+        f"{settings.api_base_url.rstrip('/')}{path}",
+        headers=headers,
+        timeout=kwargs.pop("timeout", 120),
+        **kwargs,
+    )
+
 
 if not st.session_state.access_token:
     st.subheader("Sign in")
@@ -18,20 +42,21 @@ if not st.session_state.access_token:
         submitted = st.form_submit_button("Sign in")
     if submitted:
         try:
-            response = requests.post(f"{settings.api_base_url}/api/v1/auth/login",
-                                     json={"username": username, "password": password}, timeout=8)
+            response = requests.post(
+                f"{settings.api_base_url.rstrip('/')}/api/v1/auth/login",
+                json={"username": username, "password": password},
+                timeout=8,
+            )
             if response.ok:
                 st.session_state.access_token = response.json()["access_token"]
                 st.rerun()
-            else:
-                st.error("Sign-in failed. Check credentials or authentication configuration.")
+            st.error("Sign-in failed. Check your credentials or authentication configuration.")
         except requests.RequestException:
             st.error("The API is unavailable. Start the platform services and retry.")
     st.stop()
 
-headers = {"Authorization": f"Bearer {st.session_state.access_token}"}
 try:
-    response = requests.get(f"{settings.api_base_url}/api/v1/platform", headers=headers, timeout=5)
+    response = api_request("GET", "/api/v1/platform", timeout=8)
     if response.status_code == 401:
         st.session_state.access_token = None
         st.warning("Your session expired. Please sign in again.")
@@ -42,13 +67,114 @@ except requests.RequestException:
     st.error("The platform API is not reachable.")
     st.stop()
 
-st.sidebar.write(f"Signed in as **{platform['authenticated_user']}**")
-st.sidebar.caption(f"Role: {platform['role']}")
-if st.sidebar.button("Sign out"):
-    st.session_state.access_token = None
-    st.rerun()
-st.info("The original dataset analysis and Power BI dashboard remain part of this project.")
-st.subheader("Platform status")
-st.write({"environment": platform["environment"], "model_provider": platform["model_provider"],
-          "S3 configured": platform["cloud_storage_configured"]})
-st.markdown("API documentation is available at /docs on the host running the API.")
+with st.sidebar:
+    st.write(f"Signed in as **{platform['authenticated_user']}**")
+    st.caption(f"Role: {platform['role']}")
+    st.caption(f"Environment: {platform['environment']}")
+    if st.button("Sign out"):
+        st.session_state.access_token = None
+        st.rerun()
+
+overview, analytics, knowledge = st.tabs(
+    ["Platform overview", "Ask analytics", "Knowledge assistant"]
+)
+
+with overview:
+    st.subheader("Platform status")
+    col1, col2, col3 = st.columns(3)
+    col1.metric("Environment", platform["environment"])
+    col2.metric("NL-to-SQL", "Enabled" if platform["nl2sql_enabled"] else "Disabled")
+    col3.metric("RAG", "Enabled" if platform["rag_enabled"] else "Disabled")
+    st.info(
+        "The original exploratory analysis and Power BI assets are retained. "
+        "The current outcome is dataset-defined early readmission, not an "
+        "independently verified 30-day outcome."
+    )
+    st.markdown(
+        "Use the analytics tab for approved aggregate KPI questions. "
+        "Use the knowledge tab for answers grounded in approved documents."
+    )
+
+with analytics:
+    st.subheader("Ask a question about approved analytics")
+    st.caption(
+        f"Approved schema: {platform['nl2sql_schema']} · "
+        f"Tables: {', '.join(platform['nl2sql_allowed_tables'])}"
+    )
+    if platform["role"] not in {"admin", "analyst"}:
+        st.warning("Your viewer role does not have permission to run analytics queries.")
+    elif not platform["nl2sql_enabled"]:
+        st.warning(
+            "NL-to-SQL is disabled. Build the PostgreSQL/dbt analytics models, "
+            "then set ENABLE_NL2SQL=true and restart the API."
+        )
+    else:
+        with st.form("analytics_question_form"):
+            question = st.text_area(
+                "Analytics question",
+                placeholder="Example: What is the early-readmission rate by admission type?",
+                max_chars=1500,
+            )
+            ask_analytics = st.form_submit_button("Run analytics question")
+        if ask_analytics:
+            if not question.strip():
+                st.warning("Enter a question first.")
+            else:
+                try:
+                    result = api_request(
+                        "POST", "/api/v1/query", json={"question": question}
+                    )
+                    if result.ok:
+                        payload = result.json()
+                        st.markdown("**Generated SQL**")
+                        st.code(payload.get("sql") or "-- no SQL returned", language="sql")
+                        rows = payload.get("rows", [])
+                        st.metric("Rows returned", len(rows))
+                        if rows:
+                            st.dataframe(pd.DataFrame(rows), use_container_width=True)
+                        else:
+                            st.info("The query completed without returning rows.")
+                    else:
+                        st.error(result.json().get("detail", "Analytics query failed."))
+                except requests.RequestException:
+                    st.error("The analytics service or local model is unavailable.")
+
+with knowledge:
+    st.subheader("Ask the approved knowledge base")
+    if not platform["rag_enabled"]:
+        st.warning(
+            "RAG is disabled. Set INSTALL_AI=true and ENABLE_RAG=true, rebuild "
+            "the API image, apply migrations, start Ollama and ingest approved documents."
+        )
+    else:
+        with st.form("knowledge_question_form"):
+            knowledge_question = st.text_area(
+                "Knowledge question",
+                placeholder="Ask about an approved policy or clinical guideline.",
+                max_chars=1500,
+            )
+            ask_knowledge = st.form_submit_button("Ask knowledge assistant")
+        if ask_knowledge:
+            if not knowledge_question.strip():
+                st.warning("Enter a question first.")
+            else:
+                try:
+                    result = api_request(
+                        "POST",
+                        "/api/v1/knowledge/ask",
+                        json={"question": knowledge_question},
+                    )
+                    if result.ok:
+                        payload = result.json()
+                        st.markdown(payload.get("answer", "No answer returned."))
+                        citations = payload.get("citations", [])
+                        if citations:
+                            st.markdown("**Retrieved sources**")
+                            for citation in citations:
+                                st.write(
+                                    f"- {citation['source']} — chunk {citation['chunk']}"
+                                )
+                    else:
+                        st.error(result.json().get("detail", "Knowledge query failed."))
+                except requests.RequestException:
+                    st.error("The knowledge service or local model is unavailable.")

@@ -285,9 +285,25 @@ def run_benchmark(
     model_path.parent.mkdir(parents=True, exist_ok=True)
     selected_preprocessor = selected_pipeline.named_steps["preprocessor"]
     required_feature_columns = []
-    for _, _, columns in selected_preprocessor.transformers_:
+    for transformer_name, _, columns in selected_preprocessor.transformers_:
+        # ColumnTransformer records intentionally excluded columns under its
+        # synthetic "remainder" entry when remainder="drop". Those are not
+        # model inputs and must never enter the serving feature contract.
+        if transformer_name == "remainder":
+            continue
         if isinstance(columns, (list, tuple, np.ndarray)):
             required_feature_columns.extend(list(columns))
+
+    forbidden_features = {
+        "patient_nbr", "encounter_id", "readmitted", "target_early_readmission"
+    }
+    leaked_features = forbidden_features.intersection(required_feature_columns)
+    if leaked_features:
+        raise RuntimeError(
+            "Model feature contract contains forbidden identifier/target columns: "
+            + ", ".join(sorted(leaked_features))
+        )
+
     joblib.dump(
         {
             "pipeline": selected_pipeline,

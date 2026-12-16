@@ -1,12 +1,12 @@
-"""FastAPI service with liveness/readiness probes and request logs."""
+"""FastAPI service with liveness/readiness probes and JWT authentication."""
 import logging
 import time
 import uuid
 from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, Request, HTTPException, status
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from app.auth import authenticate_user, create_access_token, current_user
-from fastapi.responses import JSONResponse
 from app.config import get_settings
 from app.db import check_database
 

@@ -33,3 +33,11 @@ ml/artifacts/
 *.log
 # Generated validation reports
 reports/data_validation.json
+
+# Terraform state and local deployment variables
+.terraform/
+*.tfstate
+*.tfstate.*
+terraform.tfvars
+!terraform.tfvars.example
+crash.log

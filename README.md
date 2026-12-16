@@ -83,8 +83,9 @@ dbt run --project-dir dbt --profiles-dir ~/.dbt
 dbt test --project-dir dbt --profiles-dir ~/.dbt
 ```
 
-The default NL-to-SQL allowlist is aligned with the dbt models:
-`analytics.mart_readmission_kpis` and `analytics.stg_diabetes_encounters`.
+The default NL-to-SQL allowlist contains only curated aggregate marts in
+`analytics`; patient-level staging views live separately in
+`analytics_staging` and are not accessible to the agent.
 After the models are built, set `ENABLE_NL2SQL=true` in `.env`, start Ollama,
 pull the configured model and restart the API:
 

@@ -1,8 +1,8 @@
 """FastAPI service with liveness/readiness probes and JWT authentication."""
 import logging
-import requests
 import time
 import uuid
+import requests
 from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, Request, HTTPException, status
 from fastapi.responses import JSONResponse
@@ -49,12 +49,12 @@ def readiness():
         logger.warning("readiness_check_failed error_type=%s", type(exc).__name__)
         return JSONResponse(status_code=503, content={"status": "not_ready", "database": "unavailable"})
 
-class QuestionRequest(BaseModel):
-    question: str = Field(min_length=1, max_length=1500)
-
 class LoginRequest(BaseModel):
     username: str = Field(min_length=1, max_length=120)
     password: str = Field(min_length=1, max_length=256)
+
+class QuestionRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=1500)
 
 @app.post("/api/v1/auth/login", tags=["authentication"])
 def login(payload: LoginRequest):
@@ -89,4 +89,20 @@ def query_analytics(payload: QuestionRequest, user: dict = Depends(require_roles
     if result.get("error"):
         raise HTTPException(status_code=422, detail=result["error"])
     logger.info("nl2sql_completed username=%s row_count=%s", user["username"], len(result.get("rows", [])))
+    return result
+
+@app.post("/api/v1/knowledge/ask", tags=["knowledge"])
+def ask_knowledge(payload: QuestionRequest, user: dict = Depends(current_user)):
+    if not settings.enable_rag:
+        raise HTTPException(status_code=503, detail="RAG is disabled by configuration")
+    try:
+        from app.rag.service import ask_knowledge as run_rag
+        result = run_rag(payload.question)
+    except ImportError:
+        raise HTTPException(status_code=503, detail="Optional RAG dependencies are not installed")
+    except requests.RequestException:
+        raise HTTPException(status_code=503, detail="The configured local model is unavailable")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    logger.info("rag_completed username=%s citation_count=%s", user["username"], len(result.get("citations", [])))
     return result

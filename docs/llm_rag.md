@@ -18,24 +18,34 @@ The LangGraph workflow performs schema discovery, SQL generation through the
 local Ollama HTTP API, deterministic SQLGlot validation, one bounded correction
 attempt and read-only PostgreSQL execution.
 
-The default approved schema is `analytics`, with tables created by this
-repository's dbt project:
+The default approved schema is `analytics`, containing curated aggregate
+marts created by this repository's dbt project:
 
 - `analytics.mart_readmission_kpis`
-- `analytics.stg_diabetes_encounters`
+- `analytics.mart_readmission_by_age`
+- `analytics.mart_readmission_by_gender`
+- `analytics.mart_readmission_by_race`
+- `analytics.mart_readmission_by_length_of_stay`
+
+Patient-level staging views are created separately in `analytics_staging`
+and are not available to the NL-to-SQL database role. Demographic and other
+aggregate marts suppress groups with fewer than 30 encounters.
 
 The validator rejects non-SELECT statements, multiple statements,
 schema-qualified references outside the approved schema, tables outside the
 allowlist, SELECT INTO, row-locking clauses and unapproved SQL functions.
-Execution uses a read-only transaction, a five-second statement timeout,
-a 500-row cap and a fixed analytics search path. The API endpoint requires an
-authenticated admin or analyst role.
+Execution uses the dedicated `healthcare_nl2sql_reader` database role, a
+read-only transaction, a five-second statement timeout, a 500-row cap and a
+fixed analytics search path. The role has SELECT privileges only on the
+curated aggregate schema. The API endpoint also requires an authenticated
+admin or analyst role.
 
 Build the raw table and dbt models before enabling the assistant. Set
 `ENABLE_NL2SQL=true` and verify `NL2SQL_SCHEMA` and
-`NL2SQL_ALLOWED_TABLES`. Use a separate least-privilege, read-only database
-role for NL-to-SQL before production use; the local development database role
-is intentionally more privileged to support bootstrap and migrations.
+`NL2SQL_ALLOWED_TABLES`. The migration creates the restricted reader role and grants membership to
+the configured application database user. The application database account
+remains privileged for local bootstrap/migrations, but NL-to-SQL switches to
+the restricted role before schema discovery and query execution.
 
 ## RAG ingestion and retrieval
 

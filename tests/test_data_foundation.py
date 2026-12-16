@@ -116,3 +116,20 @@ def test_validation_detects_invalid_non_negative_counts():
     report = validate_dataset(frame)
     assert report["numeric_range_violations"]["num_medications"] == 1
     assert report["validation_status"] == "failed"
+
+
+def test_validation_report_records_source_checksum(tmp_path):
+    import hashlib
+    from src.data_foundation import write_validation_report
+
+    source = tmp_path / "small.csv"
+    output = tmp_path / "validation.json"
+    pd.DataFrame({
+        "encounter_id": [1, 2],
+        "patient_nbr": [10, 20],
+        "readmitted": ["<30", "NO"],
+    }).to_csv(source, index=False)
+
+    report = write_validation_report(source, output)
+    assert report["source_file_sha256"] == hashlib.sha256(source.read_bytes()).hexdigest()
+    assert output.is_file()

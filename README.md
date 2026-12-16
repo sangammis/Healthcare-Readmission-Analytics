@@ -1,87 +1,87 @@
 # Healthcare Readmission Analytics
 
-A retrospective healthcare analytics and machine-learning project using the
-Diabetes 130-US Hospitals encounter dataset. The repository is being upgraded
-incrementally while preserving the original exploratory analysis and Power BI
-dashboard.
+A retrospective healthcare analytics and AI platform built incrementally on the
+existing Diabetes 130-US Hospitals dataset project. The original exploratory
+notebook, SQL assets, raw dataset, Power BI dashboard and screenshots are
+preserved.
 
-> **Research limitation:** the source label is dataset-defined. This project
-> does not have exact subsequent readmission timestamps to independently
-> establish a strict 30-day outcome. The current target is therefore described
-> as the **dataset-defined early-readmission outcome**, not a verified
-> 30-day prediction. This is a research and decision-support prototype, not a
-> clinical decision system.
+> **Research limitation:** the source label is dataset-defined. Exact subsequent
+> readmission timestamps are not available to independently verify a strict
+> 30-day outcome. The current target is the dataset-defined early-readmission
+> outcome, not a verified 30-day prediction. This is not a clinical decision
+> system.
 
-## Current scope
+## Existing data foundation
 
-- Exploratory analysis retained from the original project.
-- Data contract and dataset validation utilities.
-- Patient-level grouped train/validation/test partitioning.
-- Leakage-aware preprocessing blueprint.
-- Existing Power BI dashboard assets retained.
-- Future phases will add PostgreSQL, Docker Compose, dbt, orchestration,
-  broader model benchmarking, MLflow, FastAPI and an AI-assisted interface.
+- Prediction point: at discharge.
+- `<30` maps to 1; `>30` and `NO` map to 0.
+- Missing/unknown labels are excluded and reported.
+- `patient_nbr` is used only for grouped partitioning; both identifiers are
+  excluded from model features.
+- See [data contract](docs/data_contract.md) and [Phase 1 audit](docs/phase_1_audit.md).
 
-## Target and prediction point
-
-Prediction timing: **at discharge**.
-
-| Source `readmitted` value | Binary target |
-|---|---:|
-| `<30` | 1 |
-| `>30` | 0 |
-| `NO` | 0 |
-| Missing / unrecognized | Excluded and reported |
-
-The target contract and feature-availability caveats are documented in
-[`docs/data_contract.md`](docs/data_contract.md).
-
-## Phase 1 — Data foundation
-
-The reusable implementation is in `src/data_foundation.py`.
-
-### Validate the raw CSV
-
-From the repository root, install the dependencies and run:
+Run validation and tests:
 
 ```bash
 python -m pip install -r requirements.txt
 python scripts/validate_data.py
-```
-
-The default command reads `data/raw/diabetes_130_raw.csv` and writes
-`reports/data_validation.json`. The report includes schema differences,
-missing values, target-label counts, duplicate encounter identifiers and
-missing patient identifiers.
-
-You can override the paths:
-
-```bash
-python scripts/validate_data.py --input path/to/data.csv --output reports/my_report.json
-```
-
-### Run tests
-
-```bash
 python -m pytest -q
 ```
 
-The tests use synthetic data to check target mapping, exclusion of unknown
-labels, patient separation across partitions and identifier exclusion from
-preprocessing feature selection.
+## Local platform (default; no AWS required)
 
-## Existing Power BI dashboard
+Requirements: Docker Desktop / Docker Engine with Compose.
 
-The original dashboard and screenshots remain under `powerbi/`. The dashboard
-will be reviewed for alignment with the clarified target definition in a
-later integration phase.
+```bash
+cp .env.example .env
+# Edit .env: set a unique POSTGRES_PASSWORD and a random JWT_SECRET.
+docker compose up --build -d
+docker compose ps
+```
 
-## Repository development workflow
+- Streamlit UI: http://localhost:8501 (also reachable by trusted devices on
+  the same private Wi-Fi network; do not port-forward it to the public internet).
+- FastAPI docs: http://localhost:8000/docs
+- PostgreSQL: localhost:5432 (bound to loopback only).
+- pgvector is enabled by the Postgres init scripts.
+- Ollama is optional: `docker compose --profile llm up -d ollama`.
 
-Work is performed on feature branches. The default `main` branch is not
-modified directly. Phase changes are reviewed before merging.
+Create the first admin user:
 
-## Project documentation
+```bash
+docker compose exec api python scripts/create_user.py --username admin --role admin
+```
 
-- [Data contract](docs/data_contract.md)
-- [Phase 1 audit](docs/phase_1_audit.md)
+The command prompts for a password (minimum 12 characters). Additional users
+can be created with roles `analyst` or `viewer`. JWT sessions expire after
+60 minutes. The API checks that the user is still active and that the role has
+not changed. The current UI is a platform shell; analytics and agent workflows
+are being added in separate implementation slices.
+
+## Application architecture
+
+- FastAPI service and Streamlit UI share the same environment-based settings.
+- Dockerfiles use a lean runtime dependency file; the analytics environment
+  remains in requirements.txt.
+- PostgreSQL + pgvector is used locally; S3 is optional and disabled unless
+  configured.
+- Local Ollama is an optional Compose profile; AWS deployment does not require
+  a paid hosted model API.
+- Container images run as non-root users and include health probes.
+
+See [architecture](docs/architecture.md).
+
+## Optional AWS deployment
+
+AWS is a separate deployment configuration and is not needed for local work.
+Terraform under `infra/aws/terraform` provisions ECS Fargate, RDS PostgreSQL,
+S3, IAM roles, Secrets Manager, ALB, ECR and CloudWatch. GitHub Actions deploys
+only when the manual workflow is explicitly run.
+
+Read [AWS deployment and rollback](docs/cloud_deployment.md) and
+[cost controls](docs/costs.md) before creating resources. No AWS resources are
+created automatically by this repository.
+
+## Preserved Power BI assets
+
+The existing Power BI dashboard and screenshots remain under `powerbi/`.

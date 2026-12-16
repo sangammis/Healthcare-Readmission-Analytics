@@ -24,6 +24,9 @@ Network and XGBoost.
   from model predictors.
 - Imputation, scaling and categorical encoding are fitted within each
   training pipeline.
+- The MLP candidate does not use scikit-learn's internal row-level
+  early-stopping split; stopping decisions must not split encounters from the
+  same patient across training and internal validation.
 - All 11 candidates are compared on validation data using PR-AUC
   (average precision), with validation F1 as a tie-break.
 - The F1-oriented decision threshold is selected using validation data only.
@@ -50,7 +53,9 @@ separate evaluation work.
 
 The benchmark retains only the current validation-leading fitted pipeline in
 memory while evaluating candidates, rather than keeping all 11 pipelines in
-RAM. This reduces peak memory use on local development machines. The selected
+RAM. This reduces peak memory use on local development machines. Tree ensembles
+and XGBoost are limited to two parallel workers to avoid oversubscribing
+memory on smaller local machines. The selected
 pipeline and validation-derived threshold are saved as a joblib artifact. After installing optional ML dependencies:
 
 ```bash

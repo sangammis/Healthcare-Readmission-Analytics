@@ -19,7 +19,7 @@ preserved.
 - `patient_nbr` is used only for grouped partitioning; both identifiers are
   excluded from model features.
 - Imputation and encoding are fitted on training data only.
-- See [data contract](docs/data_contract.md) and [Phase 1 audit](docs/phase_1_audit.md).
+- See [data contract](docs/data_contract.md), [dataset provenance and attribution](docs/dataset_provenance.md), and [Phase 1 audit](docs/phase_1_audit.md).
 
 Validate the source data and run unit tests:
 

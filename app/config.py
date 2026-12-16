@@ -27,7 +27,7 @@ class Settings(BaseSettings):
     model_artifact_path: str = "reports/best_readmission_model.joblib"
     # These defaults correspond to the actual dbt models in this repository.
     nl2sql_schema: str = "analytics"
-    nl2sql_allowed_tables: str = "mart_readmission_kpis,stg_diabetes_encounters"
+    nl2sql_allowed_tables: str = "mart_readmission_kpis,mart_readmission_by_age,mart_readmission_by_gender,mart_readmission_by_race,mart_readmission_by_length_of_stay"
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 

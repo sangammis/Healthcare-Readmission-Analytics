@@ -253,6 +253,22 @@ resource "aws_iam_role" "task" {
     }]
   })
 }
+resource "aws_iam_role_policy" "task_exec" {
+  role = aws_iam_role.task.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect = "Allow"
+      Action = [
+        "ssmmessages:CreateControlChannel",
+        "ssmmessages:CreateDataChannel",
+        "ssmmessages:OpenControlChannel",
+        "ssmmessages:OpenDataChannel"
+      ]
+      Resource = "*"
+    }]
+  })
+}
 resource "aws_iam_role_policy" "task_s3" {
   role = aws_iam_role.task.id
   policy = jsonencode({
@@ -407,6 +423,7 @@ resource "aws_ecs_service" "api" {
   task_definition = aws_ecs_task_definition.api.arn
   desired_count   = var.api_desired_count
   launch_type     = "FARGATE"
+  enable_execute_command = true
   network_configuration {
     subnets          = var.assign_public_ip ? aws_subnet.public[*].id : aws_subnet.private[*].id
     security_groups  = [aws_security_group.app.id]

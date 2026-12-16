@@ -42,7 +42,12 @@ cp .env.example .env
 # Set a unique POSTGRES_PASSWORD and a random JWT_SECRET in .env.
 docker compose up --build -d
 docker compose ps
+docker compose exec api python scripts/apply_migrations.py
 ```
+
+Run the migration command even when using an existing PostgreSQL volume; it
+creates the version ledger and applies any platform migrations not already
+recorded.
 
 - Streamlit UI: http://localhost:8501 (also reachable by trusted devices on
   the same private Wi-Fi network; do not port-forward it to the public internet).

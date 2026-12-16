@@ -5,6 +5,7 @@ The target is the dataset-defined early-readmission label, not a verified
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from typing import Any
@@ -253,6 +254,12 @@ def write_validation_report(
     """Validate a CSV and write a JSON report without training or splitting."""
     data = pd.read_csv(csv_path, low_memory=False)
     report = validate_dataset(data)
+    digest = hashlib.sha256()
+    with Path(csv_path).open("rb") as source_file:
+        for chunk in iter(lambda: source_file.read(1024 * 1024), b""):
+            digest.update(chunk)
+    report["source_file"] = str(csv_path)
+    report["source_file_sha256"] = digest.hexdigest()
     report["target_contract"] = (
         "'<30' -> 1; '>30' and 'NO' -> 0; missing/unknown labels excluded"
     )

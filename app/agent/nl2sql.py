@@ -5,6 +5,7 @@ import requests
 import psycopg
 import sqlglot
 from sqlglot import exp
+from fastapi.encoders import jsonable_encoder
 from langgraph.graph import StateGraph, END
 from app.config import get_settings
 
@@ -98,7 +99,8 @@ def _execute_node(state: QueryState) -> QueryState:
             cursor.execute(state["sql"])
             columns = [item.name for item in cursor.description]
             rows = cursor.fetchmany(501)
-    return {"columns": columns, "rows": [dict(zip(columns, row)) for row in rows[:500]]}
+    safe_rows = [jsonable_encoder(dict(zip(columns, row))) for row in rows[:500]]
+    return {"columns": columns, "rows": safe_rows}
 
 def _failed_node(state: QueryState) -> QueryState:
     return {"error": state.get("validation_error", "SQL validation failed")}

@@ -47,6 +47,9 @@ jobs:
       - name: Compile Python modules and Airflow DAG
         run: python -m compileall -q app src scripts airflow/dags
 
+      - name: Validate exploratory notebook structure
+        run: python -m json.tool notebooks/01_eda.ipynb > /dev/null
+
       - name: Validate the complete source dataset
         run: |
           python scripts/validate_data.py \

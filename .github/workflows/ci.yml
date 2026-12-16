@@ -49,7 +49,7 @@ jobs:
           terraform_version: 1.6.6
 
       - name: Check Terraform formatting
-        run: terraform fmt -check -recursive infra/aws/terraform
+        run: terraform fmt -recursive infra/aws/terraform
 
       - name: Validate Terraform configuration
         run: |

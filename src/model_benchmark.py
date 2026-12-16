@@ -340,6 +340,18 @@ def run_benchmark(
             mlflow.log_param("validation_strategy", "patient_grouped")
             mlflow.log_param("model_selection_metric", "validation_pr_auc_average_precision")
             mlflow.log_param("selected_model", selected_name)
+            for candidate_name, candidate_result in results.items():
+                with mlflow.start_run(run_name=candidate_name, nested=True):
+                    mlflow.log_param("candidate_model", candidate_name)
+                    mlflow.log_param(
+                        "validation_threshold",
+                        candidate_result["validation_threshold"],
+                    )
+                    mlflow.log_metrics({
+                        f"validation_{key}": value
+                        for key, value in candidate_result["validation_metrics"].items()
+                        if isinstance(value, (int, float)) and value is not None
+                    })
             mlflow.log_metrics({
                 f"selected_test_{key}": value
                 for key, value in test_metrics.items()

@@ -16,7 +16,11 @@ services:
       retries: 10
     restart: unless-stopped
   api:
-    build: {context: ., dockerfile: Dockerfile.api}
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+      args:
+        INSTALL_AI: ${INSTALL_AI:-false}
     env_file: .env
     environment:
       ENVIRONMENT: local
@@ -26,6 +30,8 @@ services:
       DB_USER: healthcare_app
       DB_PASSWORD: ${POSTGRES_PASSWORD:-change_me_local_only}
       JWT_SECRET: ${JWT_SECRET}
+      ENABLE_NL2SQL: ${ENABLE_NL2SQL:-false}
+      ENABLE_RAG: ${ENABLE_RAG:-false}
     ports: ["127.0.0.1:8000:8000"]
     depends_on:
       postgres: {condition: service_healthy}

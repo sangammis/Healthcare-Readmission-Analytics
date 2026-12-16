@@ -33,3 +33,39 @@ def test_passive_aggressive_sgd_replacement_is_trainable():
     model = build_models(pd.Series([0, 0, 1, 1]))["Passive Aggressive"]
     model.fit(np.array([[0.0], [1.0], [2.0], [3.0]]), np.array([0, 0, 1, 1]))
     assert model.learning_rate == "pa1"
+
+
+def test_full_benchmark_pipeline_on_small_synthetic_dataset(tmp_path, monkeypatch):
+    from src.model_benchmark import run_benchmark
+    import joblib
+
+    rng = np.random.default_rng(42)
+    rows = 180
+    labels = np.array(["<30", "NO"] * (rows // 2))
+    rng.shuffle(labels)
+    frame = pd.DataFrame({
+        "encounter_id": np.arange(1, rows + 1),
+        "patient_nbr": np.arange(1001, 1001 + rows),
+        "readmitted": labels,
+        "time_in_hospital": rng.integers(1, 15, size=rows),
+        "num_medications": rng.integers(1, 25, size=rows),
+        "age": rng.choice(["[40-50)", "[50-60)", "[60-70)"], size=rows),
+        "gender": rng.choice(["Male", "Female"], size=rows),
+    })
+    source = tmp_path / "synthetic.csv"
+    report_path = tmp_path / "benchmark.json"
+    model_path = tmp_path / "best_model.joblib"
+    frame.to_csv(source, index=False)
+    monkeypatch.delenv("MLFLOW_TRACKING_URI", raising=False)
+
+    report = run_benchmark(source, report_path, model_path)
+    artifact = joblib.load(model_path)
+
+    assert len(report["models"]) == 11
+    assert report["selected_model"] in report["models"]
+    assert "pr_auc_average_precision" in report["selected_model_test_metrics"]
+    assert report_path.is_file()
+    assert artifact["feature_columns"]
+    assert "patient_nbr" not in artifact["feature_columns"]
+    assert "encounter_id" not in artifact["feature_columns"]
+    assert "readmitted" not in artifact["feature_columns"]

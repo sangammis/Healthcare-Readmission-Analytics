@@ -295,7 +295,10 @@ resource "aws_lb_target_group" "api" {
   protocol    = "HTTP"
   vpc_id      = aws_vpc.main.id
   target_type = "ip"
-  health_check { path = "/health/live"; matcher = "200" }
+  health_check {
+    path    = "/health/live"
+    matcher = "200"
+  }
 }
 resource "aws_lb_target_group" "ui" {
   name        = "${var.project_name}-ui"
@@ -303,7 +306,10 @@ resource "aws_lb_target_group" "ui" {
   protocol    = "HTTP"
   vpc_id      = aws_vpc.main.id
   target_type = "ip"
-  health_check { path = "/_stcore/health"; matcher = "200" }
+  health_check {
+    path    = "/_stcore/health"
+    matcher = "200"
+  }
 }
 resource "aws_lb_listener" "http" {
   load_balancer_arn = aws_lb.main.arn
@@ -317,8 +323,13 @@ resource "aws_lb_listener" "http" {
 resource "aws_lb_listener_rule" "api" {
   listener_arn = aws_lb_listener.http.arn
   priority     = 10
-  condition { path_pattern { values = ["/api/*", "/health/*", "/docs", "/openapi.json"] } }
-  action { type = "forward"; target_group_arn = aws_lb_target_group.api.arn }
+  condition {
+    path_pattern { values = ["/api/*", "/health/*", "/docs", "/openapi.json"] }
+  }
+  action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.api.arn
+  }
 }
 
 resource "aws_ecs_task_definition" "api" {

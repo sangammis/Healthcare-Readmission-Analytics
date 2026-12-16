@@ -13,7 +13,7 @@ and CloudWatch.
 - Streamlit: analyst-facing UI shell.
 - FastAPI: service boundary, health checks and API documentation.
 - PostgreSQL + pgvector: relational metadata and vector retrieval foundation.
-- dbt Core: staging transformations and readmission KPI mart.
+- dbt Core: staging transformations in `analytics_staging` and curated aggregate marts in `analytics`.
 - Airflow: optional manual orchestration of validation, raw load, dbt and ML benchmark.
 - Ollama: optional local inference service; not required for API startup.
 - S3: cloud object storage for approved datasets, models and knowledge assets.

@@ -8,6 +8,8 @@ def test_benchmark_contains_eleven_distinct_models():
     models = build_models(pd.Series([0, 0, 0, 1, 1]))
     assert len(models) == 11
     assert len(set(models)) == 11
+    # MLPClassifier's internal validation split is row-based, not patient-grouped.
+    assert models["MLP Neural Network"].early_stopping is False
 
 
 def test_threshold_is_selected_from_validation_scores():

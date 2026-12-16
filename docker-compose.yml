@@ -21,6 +21,7 @@ services:
       dockerfile: Dockerfile.api
       args:
         INSTALL_AI: ${INSTALL_AI:-false}
+        INSTALL_MODEL_SERVING: ${INSTALL_MODEL_SERVING:-false}
     env_file: .env
     environment:
       ENVIRONMENT: local
@@ -32,8 +33,11 @@ services:
       JWT_SECRET: ${JWT_SECRET}
       ENABLE_NL2SQL: ${ENABLE_NL2SQL:-false}
       ENABLE_RAG: ${ENABLE_RAG:-false}
+      PREDICTION_ENABLED: ${PREDICTION_ENABLED:-false}
+      MODEL_ARTIFACT_PATH: /app/reports/best_readmission_model.joblib
     volumes:
       - ./data/raw:/app/data/raw:ro
+      - ./reports:/app/reports:ro
     ports: ["127.0.0.1:8000:8000"]
     depends_on:
       postgres: {condition: service_healthy}

@@ -9,7 +9,6 @@ import json
 from pathlib import Path
 from typing import Any
 
-import numpy as np
 import pandas as pd
 from sklearn.compose import ColumnTransformer
 from sklearn.impute import SimpleImputer
@@ -22,6 +21,7 @@ PATIENT_ID_COLUMN = "patient_nbr"
 ENCOUNTER_ID_COLUMN = "encounter_id"
 POSITIVE_LABEL = "<30"
 NEGATIVE_LABELS = {">30", "NO"}
+VALID_LABELS = {POSITIVE_LABEL, *NEGATIVE_LABELS}
 EXPECTED_COLUMNS = {
     "encounter_id", "patient_nbr", "race", "gender", "age", "weight",
     "admission_type_id", "discharge_disposition_id", "admission_source_id",
@@ -38,12 +38,21 @@ EXPECTED_COLUMNS = {
     "metformin-rosiglitazone", "metformin-pioglitazone",
     "change", "diabetesMed", "readmitted",
 }
+NON_NEGATIVE_COUNT_COLUMNS = {
+    "num_lab_procedures", "num_procedures", "num_medications",
+    "number_outpatient", "number_emergency", "number_inpatient",
+}
+POSITIVE_COUNT_COLUMNS = {"time_in_hospital", "number_diagnoses"}
 
 
 def normalize_missing_values(frame: pd.DataFrame) -> pd.DataFrame:
-    """Convert source missing markers to pandas NA without forward filling."""
+    """Trim text fields and convert blank/? markers to pandas NA."""
     result = frame.copy()
-    return result.replace({"?": pd.NA, "": pd.NA, " ": pd.NA})
+    text_columns = result.select_dtypes(include=["object", "string"]).columns
+    for column in text_columns:
+        values = result[column].astype("string").str.strip()
+        result[column] = values.mask(values.isin(["", "?"]), pd.NA)
+    return result
 
 
 def build_target(frame: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, int]]:
@@ -69,38 +78,96 @@ def build_target(frame: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, int]]:
 
 
 def validate_dataset(frame: pd.DataFrame) -> dict[str, Any]:
-    """Return a non-mutating structural and quality summary."""
+    """Return structural, identifier, target and basic numeric-range checks."""
     normalized = normalize_missing_values(frame)
     missing_columns = sorted(EXPECTED_COLUMNS - set(normalized.columns))
     unexpected_columns = sorted(set(normalized.columns) - EXPECTED_COLUMNS)
+    blocking_issues: list[str] = []
+    warnings: list[str] = []
+
+    if missing_columns:
+        blocking_issues.append("Missing required columns: " + ", ".join(missing_columns))
+
     labels = (
         normalized[TARGET_COLUMN].astype("string").str.strip()
         if TARGET_COLUMN in normalized.columns else pd.Series(dtype="string")
     )
-    label_counts = {str(k): int(v) for k, v in labels.value_counts(dropna=False).items()}
-    duplicate_encounters = (
-        int(normalized[ENCOUNTER_ID_COLUMN].duplicated().sum())
-        if ENCOUNTER_ID_COLUMN in normalized.columns else None
-    )
+    label_counts = {
+        str(k): int(v)
+        for k, v in labels.value_counts(dropna=False).items()
+    }
+    unrecognized_labels = int((labels.notna() & ~labels.isin(VALID_LABELS)).sum())
+    missing_target_rows = int(labels.isna().sum())
+    if unrecognized_labels or missing_target_rows:
+        warnings.append(
+            f"{unrecognized_labels + missing_target_rows} rows have missing or "
+            "unrecognized target labels and will be excluded from modelling"
+        )
+    if TARGET_COLUMN in normalized.columns and labels.isin(VALID_LABELS).sum() == 0:
+        blocking_issues.append("No recognized target labels are available")
+
+    duplicate_encounters = None
+    missing_encounter_ids = None
+    if ENCOUNTER_ID_COLUMN in normalized.columns:
+        encounter_ids = normalized[ENCOUNTER_ID_COLUMN]
+        duplicate_encounters = int(encounter_ids.dropna().duplicated().sum())
+        missing_encounter_ids = int(encounter_ids.isna().sum())
+        if duplicate_encounters:
+            blocking_issues.append(f"{duplicate_encounters} duplicate encounter IDs found")
+        if missing_encounter_ids:
+            blocking_issues.append(f"{missing_encounter_ids} encounter IDs are missing")
+
     duplicate_patient_encounters = None
+    missing_patient_ids = None
+    if PATIENT_ID_COLUMN in normalized.columns:
+        missing_patient_ids = int(normalized[PATIENT_ID_COLUMN].isna().sum())
+        if missing_patient_ids:
+            blocking_issues.append(f"{missing_patient_ids} patient IDs are missing")
     if {PATIENT_ID_COLUMN, ENCOUNTER_ID_COLUMN}.issubset(normalized.columns):
         duplicate_patient_encounters = int(
-            normalized.duplicated([PATIENT_ID_COLUMN, ENCOUNTER_ID_COLUMN]).sum()
+            normalized.dropna(subset=[PATIENT_ID_COLUMN, ENCOUNTER_ID_COLUMN])
+            .duplicated([PATIENT_ID_COLUMN, ENCOUNTER_ID_COLUMN]).sum()
         )
+        if duplicate_patient_encounters:
+            blocking_issues.append(
+                f"{duplicate_patient_encounters} duplicate patient/encounter pairs found"
+            )
+
+    numeric_range_violations: dict[str, int] = {}
+    for column in NON_NEGATIVE_COUNT_COLUMNS | POSITIVE_COUNT_COLUMNS:
+        if column not in normalized.columns:
+            continue
+        numeric = pd.to_numeric(normalized[column], errors="coerce")
+        minimum = 1 if column in POSITIVE_COUNT_COLUMNS else 0
+        invalid = int((numeric.notna() & (numeric < minimum)).sum())
+        if invalid:
+            numeric_range_violations[column] = invalid
+            blocking_issues.append(
+                f"{invalid} values in {column} are below the allowed minimum {minimum}"
+            )
+
+    if unexpected_columns:
+        warnings.append("Unexpected columns present: " + ", ".join(unexpected_columns))
+
     return {
+        "validation_status": "passed" if not blocking_issues else "failed",
+        "blocking_issues": blocking_issues,
+        "warnings": warnings,
         "row_count": int(len(normalized)),
         "column_count": int(len(normalized.columns)),
         "missing_required_columns": missing_columns,
         "unexpected_columns": unexpected_columns,
         "duplicate_encounter_id_rows": duplicate_encounters,
         "duplicate_patient_encounter_pairs": duplicate_patient_encounters,
-        "missing_patient_id_rows": (
-            int(normalized[PATIENT_ID_COLUMN].isna().sum())
-            if PATIENT_ID_COLUMN in normalized.columns else None
-        ),
+        "missing_encounter_id_rows": missing_encounter_ids,
+        "missing_patient_id_rows": missing_patient_ids,
+        "numeric_range_violations": numeric_range_violations,
         "target_label_counts_including_missing": label_counts,
+        "unrecognized_target_label_rows": unrecognized_labels,
+        "missing_target_rows": missing_target_rows,
         "missing_values_by_column": {
-            str(k): int(v) for k, v in normalized.isna().sum().items()
+            str(k): int(v)
+            for k, v in normalized.isna().sum().items()
             if int(v) > 0
         },
     }
@@ -112,12 +179,7 @@ def grouped_train_validation_test_split(
     validation_size: float = 0.20,
     random_state: int = 42,
 ) -> dict[str, pd.DataFrame]:
-    """Split by patient so no patient can appear in multiple partitions.
-
-    validation_size is the fraction of the remaining development partition.
-    The returned partitions are reset-index copies. Class balance is reported
-    separately rather than sacrificing patient separation.
-    """
+    """Split by patient; validation_size is a fraction of the development set."""
     if PATIENT_ID_COLUMN not in frame.columns:
         raise ValueError(f"Required grouping column '{PATIENT_ID_COLUMN}' is missing")
     if frame[PATIENT_ID_COLUMN].isna().any():
@@ -159,16 +221,16 @@ def grouped_train_validation_test_split(
 
 
 def build_preprocessor(training_frame: pd.DataFrame) -> ColumnTransformer:
-    """Build a train-fitted preprocessing blueprint; IDs and target are excluded."""
+    """Build a preprocessing blueprint; IDs and target are excluded."""
     excluded = {
         TARGET_COLUMN, "target_early_readmission",
         PATIENT_ID_COLUMN, ENCOUNTER_ID_COLUMN,
     }
     feature_frame = training_frame.drop(
-        columns=[c for c in excluded if c in training_frame.columns]
+        columns=[column for column in excluded if column in training_frame.columns]
     )
     numeric = feature_frame.select_dtypes(include=["number", "bool"]).columns.tolist()
-    categorical = [c for c in feature_frame.columns if c not in numeric]
+    categorical = [column for column in feature_frame.columns if column not in numeric]
 
     numeric_pipeline = Pipeline([
         ("imputer", SimpleImputer(strategy="median")),
@@ -184,8 +246,11 @@ def build_preprocessor(training_frame: pd.DataFrame) -> ColumnTransformer:
     ], remainder="drop")
 
 
-def write_validation_report(csv_path: str | Path, output_path: str | Path) -> dict[str, Any]:
-    """Validate a CSV and write a JSON report. Does not train or split models."""
+def write_validation_report(
+    csv_path: str | Path,
+    output_path: str | Path,
+) -> dict[str, Any]:
+    """Validate a CSV and write a JSON report without training or splitting."""
     data = pd.read_csv(csv_path, low_memory=False)
     report = validate_dataset(data)
     report["target_contract"] = (

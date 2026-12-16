@@ -1,4 +1,4 @@
-# Lean runtime dependencies for API and Streamlit containers.
+# Runtime dependencies for API, Streamlit UI and data bootstrap utilities.
 fastapi>=0.115,<1
 uvicorn[standard]>=0.30,<1
 pydantic-settings>=2.6,<3
@@ -11,3 +11,5 @@ PyJWT>=2.9,<3
 langgraph>=0.2,<2
 sqlglot>=25,<30
 pgvector>=0.3,<1
+pandas>=2.2,<3
+scikit-learn>=1.5,<2

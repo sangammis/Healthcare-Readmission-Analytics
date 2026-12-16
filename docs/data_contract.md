@@ -62,6 +62,9 @@ No temporal split is claimed because the source schema has no encounter date.
 
 ## Dataset provenance
 
-The repository contains a file named `data/raw/diabetes_130_raw.csv`.
-Record the exact upstream citation, license/terms and checksum in the project
-documentation once verified against the original download source.
+The source is the UCI Machine Learning Repository's Diabetes 130-US Hospitals
+for Years 1999-2008 dataset (DOI: 10.24432/C5230J), licensed CC BY 4.0 by UCI.
+See [dataset provenance and attribution](dataset_provenance.md) for the full
+citation and associated publication. The validation report records the local
+CSV's SHA-256 checksum; compare it with an upstream download before claiming
+byte-for-byte identity.

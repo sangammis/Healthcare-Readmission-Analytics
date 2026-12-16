@@ -1,23 +1,23 @@
 data "aws_availability_zones" "available" {
   state = "available"
 }
-
 resource "random_password" "db" {
   length  = 32
   special = false
 }
-
+resource "random_password" "jwt" {
+  length  = 48
+  special = false
+}
 resource "aws_vpc" "main" {
   cidr_block           = var.vpc_cidr
   enable_dns_hostnames = true
   enable_dns_support   = true
   tags = { Name = "${var.project_name}-${var.environment}" }
 }
-
 resource "aws_internet_gateway" "main" {
   vpc_id = aws_vpc.main.id
 }
-
 resource "aws_subnet" "public" {
   count                   = 2
   vpc_id                  = aws_vpc.main.id
@@ -26,7 +26,6 @@ resource "aws_subnet" "public" {
   map_public_ip_on_launch = true
   tags = { Name = "${var.project_name}-public-${count.index + 1}" }
 }
-
 resource "aws_subnet" "private" {
   count             = 2
   vpc_id            = aws_vpc.main.id
@@ -34,7 +33,6 @@ resource "aws_subnet" "private" {
   cidr_block        = cidrsubnet(var.vpc_cidr, 8, count.index + 11)
   tags = { Name = "${var.project_name}-private-${count.index + 1}" }
 }
-
 resource "aws_route_table" "public" {
   vpc_id = aws_vpc.main.id
   route {
@@ -42,25 +40,21 @@ resource "aws_route_table" "public" {
     gateway_id = aws_internet_gateway.main.id
   }
 }
-
 resource "aws_route_table_association" "public" {
   count          = 2
   subnet_id      = aws_subnet.public[count.index].id
   route_table_id = aws_route_table.public.id
 }
-
 resource "aws_eip" "nat" {
   count  = var.enable_nat_gateway ? 1 : 0
   domain = "vpc"
 }
-
 resource "aws_nat_gateway" "main" {
   count         = var.enable_nat_gateway ? 1 : 0
   allocation_id = aws_eip.nat[0].id
   subnet_id     = aws_subnet.public[0].id
   depends_on    = [aws_internet_gateway.main]
 }
-
 resource "aws_route_table" "private" {
   vpc_id = aws_vpc.main.id
   dynamic "route" {
@@ -71,18 +65,15 @@ resource "aws_route_table" "private" {
     }
   }
 }
-
 resource "aws_route_table_association" "private" {
   count          = 2
   subnet_id      = aws_subnet.private[count.index].id
   route_table_id = aws_route_table.private.id
 }
-
 resource "aws_db_subnet_group" "main" {
   name       = "${var.project_name}-db"
   subnet_ids = aws_subnet.private[*].id
 }
-
 resource "aws_security_group" "alb" {
   name   = "${var.project_name}-alb"
   vpc_id = aws_vpc.main.id
@@ -102,7 +93,6 @@ resource "aws_security_group" "alb" {
     cidr_blocks = ["0.0.0.0/0"]
   }
 }
-
 resource "aws_security_group" "app" {
   name   = "${var.project_name}-app"
   vpc_id = aws_vpc.main.id
@@ -125,7 +115,6 @@ resource "aws_security_group" "app" {
     cidr_blocks = ["0.0.0.0/0"]
   }
 }
-
 resource "aws_security_group" "db" {
   name   = "${var.project_name}-db"
   vpc_id = aws_vpc.main.id
@@ -142,16 +131,20 @@ resource "aws_security_group" "db" {
     cidr_blocks = ["0.0.0.0/0"]
   }
 }
-
 resource "aws_secretsmanager_secret" "db" {
   name = "${var.project_name}/${var.environment}/database"
 }
-
 resource "aws_secretsmanager_secret_version" "db" {
   secret_id     = aws_secretsmanager_secret.db.id
   secret_string = jsonencode({ username = var.db_username, password = random_password.db.result })
 }
-
+resource "aws_secretsmanager_secret" "jwt" {
+  name = "${var.project_name}/${var.environment}/jwt"
+}
+resource "aws_secretsmanager_secret_version" "jwt" {
+  secret_id     = aws_secretsmanager_secret.jwt.id
+  secret_string = random_password.jwt.result
+}
 resource "aws_db_instance" "main" {
   identifier                  = "${var.project_name}-${var.environment}"
   engine                      = "postgres"
@@ -173,12 +166,10 @@ resource "aws_db_instance" "main" {
   apply_immediately           = false
   tags = { Name = "${var.project_name}-${var.environment}" }
 }
-
 resource "aws_s3_bucket" "artifacts" {
   bucket_prefix = "${var.project_name}-${var.environment}-"
   force_destroy = false
 }
-
 resource "aws_s3_bucket_public_access_block" "artifacts" {
   bucket                  = aws_s3_bucket.artifacts.id
   block_public_acls       = true
@@ -186,31 +177,34 @@ resource "aws_s3_bucket_public_access_block" "artifacts" {
   ignore_public_acls      = true
   restrict_public_buckets = true
 }
-
 resource "aws_s3_bucket_versioning" "artifacts" {
   bucket = aws_s3_bucket.artifacts.id
-  versioning_configuration { status = "Enabled" }
+  versioning_configuration {
+    status = "Enabled"
+  }
 }
-
 resource "aws_s3_bucket_server_side_encryption_configuration" "artifacts" {
   bucket = aws_s3_bucket.artifacts.id
   rule {
-    apply_server_side_encryption_by_default { sse_algorithm = "AES256" }
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
   }
 }
-
 resource "aws_ecr_repository" "api" {
   name                 = "${var.project_name}-api"
   image_tag_mutability = "IMMUTABLE"
-  image_scanning_configuration { scan_on_push = true }
+  image_scanning_configuration {
+    scan_on_push = true
+  }
 }
-
 resource "aws_ecr_repository" "ui" {
   name                 = "${var.project_name}-ui"
   image_tag_mutability = "IMMUTABLE"
-  image_scanning_configuration { scan_on_push = true }
+  image_scanning_configuration {
+    scan_on_push = true
+  }
 }
-
 resource "aws_cloudwatch_log_group" "api" {
   name              = "/ecs/${var.project_name}/api"
   retention_in_days = 14
@@ -219,11 +213,9 @@ resource "aws_cloudwatch_log_group" "ui" {
   name              = "/ecs/${var.project_name}/ui"
   retention_in_days = 14
 }
-
 resource "aws_ecs_cluster" "main" {
   name = "${var.project_name}-${var.environment}"
 }
-
 resource "aws_iam_role" "execution" {
   name = "${var.project_name}-execution"
   assume_role_policy = jsonencode({
@@ -246,11 +238,10 @@ resource "aws_iam_role_policy" "execution_secret" {
     Statement = [{
       Effect   = "Allow"
       Action   = ["secretsmanager:GetSecretValue"]
-      Resource = [aws_secretsmanager_secret.db.arn]
+      Resource = [aws_secretsmanager_secret.db.arn, aws_secretsmanager_secret.jwt.arn]
     }]
   })
 }
-
 resource "aws_iam_role" "task" {
   name = "${var.project_name}-task"
   assume_role_policy = jsonencode({
@@ -267,8 +258,8 @@ resource "aws_iam_role_policy" "task_s3" {
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
-      Effect = "Allow"
-      Action = ["s3:GetObject", "s3:PutObject"]
+      Effect   = "Allow"
+      Action   = ["s3:GetObject", "s3:PutObject"]
       Resource = [
         "${aws_s3_bucket.artifacts.arn}/datasets/*",
         "${aws_s3_bucket.artifacts.arn}/models/*",
@@ -281,14 +272,12 @@ resource "aws_iam_role_policy" "task_s3" {
     }]
   })
 }
-
 resource "aws_lb" "main" {
   name               = "${var.project_name}-${var.environment}"
   load_balancer_type = "application"
   subnets            = aws_subnet.public[*].id
   security_groups    = [aws_security_group.alb.id]
 }
-
 resource "aws_lb_target_group" "api" {
   name        = "${var.project_name}-api"
   port        = 8000
@@ -324,14 +313,15 @@ resource "aws_lb_listener_rule" "api" {
   listener_arn = aws_lb_listener.http.arn
   priority     = 10
   condition {
-    path_pattern { values = ["/api/*", "/health/*", "/docs", "/openapi.json"] }
+    path_pattern {
+      values = ["/api/*", "/health/*", "/docs", "/openapi.json"]
+    }
   }
   action {
     type             = "forward"
     target_group_arn = aws_lb_target_group.api.arn
   }
 }
-
 resource "aws_ecs_task_definition" "api" {
   family                   = "${var.project_name}-api"
   requires_compatibilities = ["FARGATE"]
@@ -354,7 +344,10 @@ resource "aws_ecs_task_definition" "api" {
       { name = "AWS_REGION", value = var.aws_region },
       { name = "S3_BUCKET", value = aws_s3_bucket.artifacts.bucket }
     ]
-    secrets = [{ name = "DB_PASSWORD", valueFrom = "${aws_secretsmanager_secret.db.arn}:password::" }]
+    secrets = [
+      { name = "DB_PASSWORD", valueFrom = "${aws_secretsmanager_secret.db.arn}:password::" },
+      { name = "JWT_SECRET", valueFrom = aws_secretsmanager_secret.jwt.arn }
+    ]
     logConfiguration = {
       logDriver = "awslogs"
       options = {
@@ -372,7 +365,6 @@ resource "aws_ecs_task_definition" "api" {
     }
   }])
 }
-
 resource "aws_ecs_task_definition" "ui" {
   family                   = "${var.project_name}-ui"
   requires_compatibilities = ["FARGATE"]
@@ -409,7 +401,6 @@ resource "aws_ecs_task_definition" "ui" {
     }
   }])
 }
-
 resource "aws_ecs_service" "api" {
   name            = "api"
   cluster         = aws_ecs_cluster.main.id
@@ -428,7 +419,6 @@ resource "aws_ecs_service" "api" {
   }
   depends_on = [aws_lb_listener.http, aws_lb_listener_rule.api]
 }
-
 resource "aws_ecs_service" "ui" {
   name            = "ui"
   cluster         = aws_ecs_cluster.main.id
@@ -447,7 +437,6 @@ resource "aws_ecs_service" "ui" {
   }
   depends_on = [aws_lb_listener.http]
 }
-
 resource "aws_cloudwatch_metric_alarm" "api_cpu" {
   alarm_name          = "${var.project_name}-api-high-cpu"
   comparison_operator = "GreaterThanThreshold"

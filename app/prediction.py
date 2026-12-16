@@ -5,6 +5,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from app.config import get_settings
@@ -41,7 +42,7 @@ def predict_batch(records: list[dict[str, Any]]) -> dict[str, Any]:
         raise ValueError("Submit between 1 and 500 encounter rows per request")
     artifact = _load_model_artifact()
     feature_columns = artifact["feature_columns"]
-    frame = pd.DataFrame.from_records(records)
+    frame = pd.DataFrame.from_records(records).replace({None: np.nan})
     missing = sorted(set(feature_columns) - set(frame.columns))
     if missing:
         raise ValueError(
@@ -51,6 +52,11 @@ def predict_batch(records: list[dict[str, Any]]) -> dict[str, Any]:
     # Select only approved model inputs; IDs, target labels and extra columns
     # supplied by the caller are never passed to the estimator.
     model_input = frame.loc[:, feature_columns]
+    numeric_values = model_input.select_dtypes(include=["number"])
+    if not numeric_values.empty and not np.isfinite(
+        numeric_values.to_numpy(dtype=float, na_value=np.nan)
+    ).all():
+        raise ValueError("Numeric model features must not contain infinite values")
     pipeline = artifact["pipeline"]
     estimator = pipeline.named_steps["model"]
     if hasattr(pipeline, "predict_proba"):

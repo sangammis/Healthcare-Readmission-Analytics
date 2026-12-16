@@ -12,6 +12,20 @@ permissions:
 jobs:
   test-and-build:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: healthcare
+          POSTGRES_USER: healthcare_app
+          POSTGRES_PASSWORD: ci-only-not-a-real-secret
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U healthcare_app -d healthcare"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
 
@@ -25,6 +39,9 @@ jobs:
 
       - name: Run unit tests
         run: python -m pytest -q
+
+      - name: Compile Python modules and Airflow DAG
+        run: python -m compileall -q app src scripts airflow/dags
 
       - name: Validate the complete source dataset
         run: |
@@ -45,11 +62,52 @@ jobs:
           pip install -r requirements-dbt.txt
           mkdir -p ~/.dbt
           cp dbt/profiles.yml.example ~/.dbt/profiles.yml
-          export DBT_PASSWORD=ci-only-not-a-real-secret
           dbt parse --project-dir dbt --profiles-dir ~/.dbt
+        env:
+          DBT_HOST: localhost
+          DBT_PORT: "5432"
+          DBT_USER: healthcare_app
+          DBT_PASSWORD: ci-only-not-a-real-secret
+          DBT_DBNAME: healthcare
+          DBT_SCHEMA: analytics
 
-      - name: Compile Airflow DAG syntax
-        run: python -m compileall -q airflow/dags
+      - name: Apply database migrations and load the complete dataset
+        run: |
+          python scripts/apply_migrations.py
+          python scripts/load_raw_to_postgres.py \
+            --input data/raw/diabetes_130_raw.csv \
+            --table raw_diabetes_encounters
+        env:
+          DB_HOST: localhost
+          DB_PORT: "5432"
+          DB_NAME: healthcare
+          DB_USER: healthcare_app
+          DB_PASSWORD: ci-only-not-a-real-secret
+
+      - name: Build and test dbt staging and aggregate marts
+        run: |
+          dbt run --project-dir dbt --profiles-dir ~/.dbt
+          dbt test --project-dir dbt --profiles-dir ~/.dbt
+        env:
+          DBT_HOST: localhost
+          DBT_PORT: "5432"
+          DBT_USER: healthcare_app
+          DBT_PASSWORD: ci-only-not-a-real-secret
+          DBT_DBNAME: healthcare
+          DBT_SCHEMA: analytics
+
+      - name: Verify restricted NL-to-SQL database role
+        run: |
+          export PGPASSWORD=ci-only-not-a-real-secret
+          psql -h localhost -U healthcare_app -d healthcare \
+            -c "SET ROLE healthcare_nl2sql_reader; SELECT COUNT(*) FROM analytics.mart_readmission_kpis;"
+          if psql -h localhost -U healthcare_app -d healthcare \
+            -c "SET ROLE healthcare_nl2sql_reader; SELECT COUNT(*) FROM analytics_staging.stg_diabetes_encounters;"; then
+            echo "ERROR: restricted role unexpectedly accessed staging data"
+            exit 1
+          else
+            echo "Restricted role correctly denied access to patient-level staging data"
+          fi
 
       - name: Build API image
         run: docker build -f Dockerfile.api -t healthcare-api:ci .

@@ -9,3 +9,4 @@ select
 from {{ ref('stg_diabetes_encounters') }}
 where target_early_readmission is not null
 group by coalesce(gender, 'Unknown')
+having count(*) >= 30

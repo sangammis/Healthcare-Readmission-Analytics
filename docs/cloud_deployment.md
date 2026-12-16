@@ -44,8 +44,11 @@ Local development requires no AWS account, credentials or paid services.
    Set variables AWS_ROLE_TO_ASSUME, AWS_REGION, ECS_CLUSTER, ECS_SERVICE_API,
    ECS_SERVICE_UI, ECS_TASK_FAMILY_API, ECS_TASK_FAMILY_UI,
    ECR_API_REPOSITORY and ECR_UI_REPOSITORY.
-8. Apply SQL migrations to RDS using a controlled admin connection:
-   sql/platform/001_auth.sql, then CREATE EXTENSION IF NOT EXISTS vector.
+8. Configure the API database environment variables for a controlled admin
+   connection, then run `python scripts/apply_migrations.py`. This applies
+   pgvector, authentication, knowledge-base and restricted NL-to-SQL role
+   migrations. Run dbt afterward so curated aggregate marts are created in
+   `analytics` and staging views in `analytics_staging`.
 9. Create an initial admin account using the scripts/create_user.py utility
    from a controlled ECS Exec session or another trusted network path.
 10. Confirm health endpoints, API docs, CloudWatch logs and pgvector version.

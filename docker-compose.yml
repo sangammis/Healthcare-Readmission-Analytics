@@ -32,6 +32,8 @@ services:
       JWT_SECRET: ${JWT_SECRET}
       ENABLE_NL2SQL: ${ENABLE_NL2SQL:-false}
       ENABLE_RAG: ${ENABLE_RAG:-false}
+    volumes:
+      - ./data/raw:/app/data/raw:ro
     ports: ["127.0.0.1:8000:8000"]
     depends_on:
       postgres: {condition: service_healthy}

@@ -131,9 +131,13 @@ python src/explain_model.py
 ```
 
 Candidates are selected on validation PR-AUC; only the selected candidate is
-evaluated on the held-out test set. The selected pipeline is saved under
-`reports/`. The SHAP script generates a descriptive feature-attribution
-summary. See [model benchmark guide](docs/model_benchmark.md).
+evaluated on the held-out test set. The selected pipeline and its required feature contract are saved under
+`reports/`. To enable optional batch inference in FastAPI, set
+`INSTALL_MODEL_SERVING=true` and `PREDICTION_ENABLED=true` in `.env`, then
+rebuild the API. The Streamlit **Batch predictions** tab accepts CSV batches
+of up to 500 rows. Identifier and outcome columns are removed before scoring.
+The SHAP script generates a descriptive feature-attribution summary. See
+[model benchmark guide](docs/model_benchmark.md).
 
 ## Application architecture
 

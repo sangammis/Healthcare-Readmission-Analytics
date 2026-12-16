@@ -1,0 +1,34 @@
+"""Environment-driven settings shared by local and AWS deployments."""
+from functools import lru_cache
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+class Settings(BaseSettings):
+    app_name: str = "Healthcare Readmission Intelligence Platform"
+    environment: str = "local"
+    log_level: str = "INFO"
+    database_url: str | None = None
+    db_host: str | None = None
+    db_port: int = 5432
+    db_name: str = "healthcare"
+    db_user: str = "healthcare_app"
+    db_password: str | None = None
+    aws_region: str | None = None
+    s3_bucket: str | None = None
+    api_base_url: str = "http://api:8000"
+    model_provider: str = "ollama"
+    ollama_base_url: str = "http://ollama:11434"
+    model_name: str = "qwen2.5:3b"
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    def database_connection_kwargs(self) -> dict[str, object]:
+        if self.database_url:
+            return {"conninfo": self.database_url, "connect_timeout": 3}
+        if not all([self.db_host, self.db_password]):
+            raise RuntimeError("Database configuration is incomplete")
+        return {"host": self.db_host, "port": self.db_port, "dbname": self.db_name,
+                "user": self.db_user, "password": self.db_password, "connect_timeout": 3,
+                "sslmode": "require" if self.environment == "aws" else "prefer"}
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

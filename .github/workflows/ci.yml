@@ -32,6 +32,25 @@ jobs:
             --input data/raw/diabetes_130_raw.csv \
             --output reports/data_validation.json
 
+      - name: Upload data validation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: full-dataset-validation
+          path: reports/data_validation.json
+          if-no-files-found: ignore
+
+      - name: Validate dbt project
+        run: |
+          pip install -r requirements-dbt.txt
+          mkdir -p ~/.dbt
+          cp dbt/profiles.yml.example ~/.dbt/profiles.yml
+          export DBT_PASSWORD=ci-only-not-a-real-secret
+          dbt parse --project-dir dbt --profiles-dir ~/.dbt
+
+      - name: Compile Airflow DAG syntax
+        run: python -m compileall -q airflow/dags
+
       - name: Build API image
         run: docker build -f Dockerfile.api -t healthcare-api:ci .
 

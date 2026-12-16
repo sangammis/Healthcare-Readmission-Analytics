@@ -1,12 +1,14 @@
 """FastAPI service with liveness/readiness probes and JWT authentication."""
 import logging
+import requests
 import time
 import uuid
 from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, Request, HTTPException, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
-from app.auth import authenticate_user, create_access_token, current_user
+from app.auth import authenticate_user, create_access_token, current_user, require_roles
+from app.agent.nl2sql import run_nl2sql
 from app.config import get_settings
 from app.db import check_database
 
@@ -47,6 +49,9 @@ def readiness():
         logger.warning("readiness_check_failed error_type=%s", type(exc).__name__)
         return JSONResponse(status_code=503, content={"status": "not_ready", "database": "unavailable"})
 
+class QuestionRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=1500)
+
 class LoginRequest(BaseModel):
     username: str = Field(min_length=1, max_length=120)
     password: str = Field(min_length=1, max_length=256)
@@ -70,3 +75,18 @@ def platform_info(user: dict = Depends(current_user)):
     return {"name": settings.app_name, "environment": settings.environment,
             "model_provider": settings.model_provider, "cloud_storage_configured": bool(settings.s3_bucket),
             "authenticated_user": user["username"], "role": user["role"]}
+
+@app.post("/api/v1/query", tags=["agent"])
+def query_analytics(payload: QuestionRequest, user: dict = Depends(require_roles("admin", "analyst"))):
+    if not settings.enable_nl2sql:
+        raise HTTPException(status_code=503, detail="NL-to-SQL is disabled by configuration")
+    try:
+        result = run_nl2sql(payload.question)
+    except requests.RequestException:
+        raise HTTPException(status_code=503, detail="The configured local model is unavailable")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if result.get("error"):
+        raise HTTPException(status_code=422, detail=result["error"])
+    logger.info("nl2sql_completed username=%s row_count=%s", user["username"], len(result.get("rows", [])))
+    return result

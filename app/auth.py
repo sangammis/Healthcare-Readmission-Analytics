@@ -62,7 +62,18 @@ def current_user(credentials: HTTPAuthorizationCredentials | None = Depends(bear
         claims = jwt.decode(credentials.credentials, settings.jwt_secret, algorithms=["HS256"])
         if claims.get("role") not in {"admin", "analyst", "viewer"}:
             raise ValueError("Invalid role")
-        return {"username": claims["sub"], "role": claims["role"]}
+        with psycopg.connect(**settings.database_connection_kwargs()) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT role FROM platform_users WHERE username = %s AND is_active = TRUE",
+                    (claims["sub"],),
+                )
+                row = cursor.fetchone()
+        if row is None or row[0] != claims["role"]:
+            raise HTTPException(status_code=401, detail="Session expired or permissions changed")
+        return {"username": claims["sub"], "role": row[0]}
+    except HTTPException:
+        raise
     except (jwt.InvalidTokenError, KeyError, ValueError):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token")
 

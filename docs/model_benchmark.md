@@ -48,8 +48,10 @@ separate evaluation work.
 
 ## Model artifact and SHAP
 
-The selected pipeline and validation-derived threshold are saved as a joblib
-artifact. After installing optional ML dependencies:
+The benchmark retains only the current validation-leading fitted pipeline in
+memory while evaluating candidates, rather than keeping all 11 pipelines in
+RAM. This reduces peak memory use on local development machines. The selected
+pipeline and validation-derived threshold are saved as a joblib artifact. After installing optional ML dependencies:
 
 ```bash
 pip install -r requirements-ml.txt

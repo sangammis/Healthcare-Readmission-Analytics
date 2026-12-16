@@ -1,0 +1,4 @@
+# Optional dependencies for loading the selected XGBoost/sklearn pipeline in FastAPI.
+# pandas and scikit-learn are already part of requirements-app.txt.
+xgboost>=2.1,<3
+joblib>=1.4,<2

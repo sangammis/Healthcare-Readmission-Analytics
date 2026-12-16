@@ -15,6 +15,7 @@ MIGRATIONS = [
     ROOT / "sql/platform/000_extensions.sql",
     ROOT / "sql/platform/001_auth.sql",
     ROOT / "sql/platform/002_knowledge.sql",
+    ROOT / "sql/platform/003_nl2sql_role.sql",
 ]
 
 with psycopg.connect(**get_settings().database_connection_kwargs()) as connection:

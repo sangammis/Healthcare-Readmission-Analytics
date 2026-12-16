@@ -139,6 +139,23 @@ of up to 500 rows. Identifier and outcome columns are removed before scoring.
 The SHAP script generates a descriptive feature-attribution summary. See
 [model benchmark guide](docs/model_benchmark.md).
 
+## Optional Airflow orchestration
+
+An optional Airflow profile provides a manually triggered pipeline:
+source validation → raw PostgreSQL reload → dbt run → dbt tests → 11-model
+patient-grouped benchmark. It is not started by default:
+
+```bash
+docker compose --profile orchestration build airflow-init
+docker compose --profile orchestration run --rm airflow-init
+docker compose --profile orchestration up -d airflow-webserver airflow-scheduler
+```
+
+Configure the Airflow secrets in `.env` first. Open http://localhost:8080 and
+trigger `healthcare_readmission_refresh`. The DAG reloads the raw table with
+an explicit replace operation and is manual-only. See
+[Airflow orchestration guide](docs/airflow.md).
+
 ## Application architecture
 
 - Streamlit: authenticated analyst workspace.

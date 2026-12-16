@@ -28,7 +28,13 @@ x-airflow-common: &airflow-common
   user: "${AIRFLOW_UID:-50000}:0"
   volumes:
     - ./airflow/dags:/opt/airflow/dags:ro
-    - ./:/opt/airflow/project:ro
+    - ./airflow/project:/opt/airflow/project:ro
+    - ./app:/opt/airflow/project/app:ro
+    - ./scripts:/opt/airflow/project/scripts:ro
+    - ./src:/opt/airflow/project/src:ro
+    - ./data/raw:/opt/airflow/project/data/raw:ro
+    - ./dbt:/opt/airflow/project/dbt:ro
+    - ./airflow/dbt_profiles:/opt/airflow/project/airflow/dbt_profiles:ro
     - ./reports:/opt/airflow/project/reports
   depends_on:
     postgres:

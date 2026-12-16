@@ -105,6 +105,7 @@ def _schema_node(state: QueryState) -> QueryState:
         return {"error": "No NL-to-SQL tables are configured."}
     with psycopg.connect(**settings.database_connection_kwargs()) as connection:
         with connection.cursor() as cursor:
+            cursor.execute("SET LOCAL ROLE healthcare_nl2sql_reader")
             cursor.execute(
                 """
                 SELECT table_name, column_name, data_type
@@ -181,8 +182,9 @@ def _execute_node(state: QueryState) -> QueryState:
         with connection.cursor() as cursor:
             # This must be the first statement in the transaction.
             cursor.execute("SET TRANSACTION READ ONLY")
+            cursor.execute("SET LOCAL ROLE healthcare_nl2sql_reader")
             cursor.execute("SET LOCAL statement_timeout = '5000ms'")
-            cursor.execute(f'SET LOCAL search_path TO "{schema_name}", public')
+            cursor.execute(f'SET LOCAL search_path TO "{schema_name}"')
             cursor.execute(state["sql"])
             columns = [item.name for item in cursor.description]
             rows = cursor.fetchmany(501)

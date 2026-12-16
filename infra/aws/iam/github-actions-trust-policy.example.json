@@ -6,7 +6,10 @@
     "Action": "sts:AssumeRoleWithWebIdentity",
     "Condition": {
       "StringEquals": { "token.actions.githubusercontent.com:aud": "sts.amazonaws.com" },
-      "StringLike": { "token.actions.githubusercontent.com:sub": "repo:sangammis/Healthcare-Readmission-Analytics:ref:refs/heads/feature/platform-cloud-native" }
+      "StringLike": { "token.actions.githubusercontent.com:sub": [
+          "repo:sangammis/Healthcare-Readmission-Analytics:ref:refs/heads/feature/platform-cloud-native",
+          "repo:sangammis/Healthcare-Readmission-Analytics:ref:refs/heads/development"
+        ] }
     }
   }]
 }

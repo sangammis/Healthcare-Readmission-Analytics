@@ -10,6 +10,19 @@ $$;
 CREATE SCHEMA IF NOT EXISTS analytics;
 GRANT USAGE ON SCHEMA analytics TO healthcare_nl2sql_reader;
 GRANT SELECT ON ALL TABLES IN SCHEMA analytics TO healthcare_nl2sql_reader;
-ALTER DEFAULT PRIVILEGES FOR ROLE healthcare_app IN SCHEMA analytics
-    GRANT SELECT ON TABLES TO healthcare_nl2sql_reader;
-GRANT healthcare_nl2sql_reader TO healthcare_app;
+
+DO $$
+DECLARE
+    runtime_role NAME := current_user;
+BEGIN
+    EXECUTE format(
+        'ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA analytics '
+        'GRANT SELECT ON TABLES TO healthcare_nl2sql_reader',
+        runtime_role
+    );
+    EXECUTE format(
+        'GRANT healthcare_nl2sql_reader TO %I',
+        runtime_role
+    );
+END
+$$;

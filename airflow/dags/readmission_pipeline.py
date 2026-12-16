@@ -1,5 +1,6 @@
 """Manual Airflow DAG for data validation, warehouse refresh and model benchmark."""
 from datetime import timedelta
+import os
 
 import pendulum
 from airflow import DAG
@@ -14,12 +15,12 @@ PIPELINE_ENV = {
     "DB_PORT": "5432",
     "DB_NAME": "healthcare",
     "DB_USER": "healthcare_app",
-    "DB_PASSWORD": "{{ var.value.POSTGRES_PASSWORD }}",
+    "DB_PASSWORD": os.environ.get("POSTGRES_PASSWORD", ""),
     "DBT_HOST": "postgres",
     "DBT_PORT": "5432",
     "DBT_DBNAME": "healthcare",
     "DBT_USER": "healthcare_app",
-    "DBT_PASSWORD": "{{ var.value.POSTGRES_PASSWORD }}",
+    "DBT_PASSWORD": os.environ.get("POSTGRES_PASSWORD", ""),
     "DBT_SCHEMA": "analytics",
     "DBT_PROFILES_DIR": DBT_PROFILES,
 }

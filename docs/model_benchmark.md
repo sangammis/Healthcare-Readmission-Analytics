@@ -52,6 +52,32 @@ their decision scores are used for ranking and threshold selection and Brier
 score is omitted. Probability calibration and decision-curve analysis remain
 separate evaluation work.
 
+## Recorded held-out results
+
+The completed local benchmark report, `reports/model_benchmark.json` (a local
+artifact, not required in a fresh clone), records the selected XGBoost model.
+Its held-out partition contains 20,153 encounters from 14,304 distinct patients,
+with 2,151 positive labels and 18,002 negative labels. The validation-selected
+threshold is 0.5579646825790405. The full source contains 101,766 encounters.
+
+| Metric | XGBoost | Constant-score, always-positive baseline |
+| --- | ---: | ---: |
+| Average precision (PR-AUC) | 0.2062289901 | 0.1067334888 |
+| Recall | 0.4077173408 | 1.0000000000 |
+| Precision | 0.2001826067 | 0.1067334888 |
+| F1 | 0.2685241886 | 0.1928802009 |
+
+XGBoost confusion counts are TP=877, FP=3,504, TN=14,498 and FN=1,274.
+The no-skill baseline is calculated from the same held-out partition:
+a constant score has average precision equal to prevalence (2,151 / 20,153);
+predicting every row as positive gives recall=1, precision=prevalence, and
+F1=2×2,151/(20,153+2,151). No candidate model was re-evaluated on the test
+partition and no model artifact was changed. The baseline is an explicit
+arithmetic comparison rather than a separately trained classifier.
+
+Performance remains modest (especially precision and recall); the research
+results do not establish calibration, causal effects, or clinical utility.
+
 ## Batch prediction input
 
 Batch prediction requests must include every feature key from the selected

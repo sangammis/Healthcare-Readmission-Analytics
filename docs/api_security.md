@@ -173,3 +173,16 @@ identity provider. The Airflow metadata connection still uses healthcare_app
 and can administer the database. Migrate it separately. The current API
 connects to the same database as Airflow metadata, so table ACL verification
 is essential.
+
+## Validated local release access boundaries
+
+| Workflow | Viewer | Analyst | Admin |
+| --- | --- | --- | --- |
+| Aggregate dashboard | Yes | Yes | Yes |
+| Knowledge assistant, when enabled | Yes | Yes | Yes |
+| Batch scoring and explanation, when enabled | No | Yes | Yes |
+| Natural-language analytics, when enabled | No | Yes | Yes |
+
+FastAPI uses the restricted `healthcare_api` login; loader and dbt use dedicated identities. NL-to-SQL uses `healthcare_query` and the non-login `healthcare_nl2sql_reader` role. Runtime credentials are file-backed, the API runs non-root, JWT claims are validated, login attempts are rate-limited and request bodies are bounded. Service ports default to loopback, and interactive API documentation is disabled. Airflow metadata still uses the privileged application identity.
+
+See [warehouse roles](warehouse_roles.md) and [release verification](release_validation.md).

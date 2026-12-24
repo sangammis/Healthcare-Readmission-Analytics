@@ -1,14 +1,24 @@
 # Healthcare Readmission Analytics
 
-An end-to-end, local healthcare analytics and AI research platform built on the UCI Diabetes 130-US Hospitals dataset. It combines automated data engineering, interactive analytics, machine learning, explainable predictions and a grounded knowledge assistant in a single Docker Compose application.
+An end-to-end healthcare analytics and AI research platform built on 101,766 hospital encounters from the UCI Diabetes 130-US Hospitals dataset. It combines Airflow-orchestrated data ingestion, dbt data marts, interactive dashboards, explainable machine learning and a local AI knowledge assistant in Docker Compose.
 
-The project is designed as a reproducible data analytics portfolio project, using local inference without paid LLM APIs.
+**Local research prototype** · No paid LLM APIs · [Setup guide](docs/setup.md)
 
-> **Research use only:** Early readmission is the dataset-defined outcome, not an independently verified 30-day readmission. The platform is not a clinical decision, diagnosis or treatment system. Do not upload real patient records or protected health information.
+> Early readmission is defined by the source-dataset label, not independently verified 30-day readmission. This is not a clinical decision system. Do not upload real patient information.
 
-## Project at a glance
+## Dashboard preview
 
-| Metric | Validated value |
+![Streamlit platform overview showing service status and five aggregate KPI cards](docs/images/streamlit-dashboard.webp)
+
+*Streamlit dashboard running locally. The screenshot shows aggregate research data, not a publicly hosted application.*
+
+[Original Power BI report and visual assets](powerbi/) · [Dashboard definitions](docs/dashboard.md)
+
+The historical Power BI visual labels referring to patients represent encounters, not unique-patient counts.
+
+## Key findings
+
+| Metric | Dataset result |
 | --- | ---: |
 | Total encounters | 101,766 |
 | Eligible encounters | 101,766 |
@@ -16,21 +26,31 @@ The project is designed as a reproducible data analytics portfolio project, usin
 | Early readmission rate | 11.16% |
 | Average length of stay | 4.40 days |
 
-These are retrospective dataset statistics from the authoritative overall dbt mart, not estimates of a patient's future risk. See [KPI definitions and suppression rules](docs/dashboard.md).
+- **Age:** The 20–29 age band ([20-30)) had the highest published age-specific rate: **14.24%** (236 / 1,657), compared with 11.16% overall.
+- **Volume versus rate:** The 70–79 age band ([70-80)) accounted for **3,069** early readmission encounters (26,068 eligible), the largest count of any age band; its rate was 11.77%.
+- **Length of stay:** Encounters lasting 10 days had a **14.35%** rate (336 / 2,342), compared with 8.18% for one-day stays (1,162 / 14,208). This is an observed association, not a causal effect.
+- **Gender:** Published female and male rates were **11.25%** (6,152 / 54,708) and **11.06%** (5,205 / 47,055), respectively.
 
-## Features
+![Streamlit chart of early readmission rates by age band](docs/images/streamlit-age-band.webp)
 
-| Capability | Implementation |
-| --- | --- |
-| Data ingestion | CSV validation, transactional PostgreSQL loading, source checksum and row-count checks |
-| Data transformation | dbt staging, six aggregate marts, data-quality and reconciliation tests |
-| Orchestration | Airflow manual warehouse refresh and separate model-candidate workflows |
-| Interactive dashboard | Streamlit overview with five KPI cards, age, gender, race and length-of-stay charts, and published admission/discharge indicators |
-| Machine learning | Patient-grouped benchmark of 11 classifiers; selected XGBoost pipeline for batch scoring |
-| Explainability | TreeSHAP contributions for a selected prediction, on the model's log-odds scale |
-| Knowledge assistant (RAG) | Local embeddings, hybrid retrieval in pgvector, structured cited answers and safe abstention |
-| Natural-language analytics | Local LLM generates SQL; validation and a restricted read-only database identity constrain execution |
-| Access control | JWT authentication, viewer/analyst/admin roles, dedicated database identities, request limits and login throttling |
+*Age-band comparison from the running Streamlit dashboard (rates shown in percent).*
+
+These are descriptive encounter-level results reproduced from the source CSV using the dbt target mapping and suppression rules (groups below 30 are not published). They are not individual risk predictions or evidence of clinical causality. See [data contract](docs/data_contract.md) and [KPI definitions](docs/dashboard.md).
+
+## Model results
+
+Eleven classifiers were compared on patient-grouped validation data using average precision (PR-AUC), with F1 as a tie-break. The selected XGBoost model was evaluated on the held-out partition of **20,153 encounters** (2,151 positives; 10.67% prevalence).
+
+| Held-out metric | XGBoost | Constant-score, always-positive baseline |
+| --- | ---: | ---: |
+| PR-AUC (average precision) | 0.2062 | 0.1067 |
+| Recall | 0.4077 | 1.0000 |
+| Precision | 0.2002 | 0.1067 |
+| F1 | 0.2685 | 0.1929 |
+
+The baseline assigns the same score to every encounter and predicts positive for all; its average precision equals held-out prevalence. Baseline metrics are calculated directly from the reported test counts, while XGBoost metrics come from the original local benchmark report. No model was retrained for this comparison.
+
+XGBoost achieved approximately 1.93× the baseline average precision, though its precision and recall remain modest. Its threshold (0.558) was selected using validation data only. Scores are uncalibrated and the results do not establish clinical validity. See [benchmark methodology and detailed results](docs/model_benchmark.md).
 
 ## Architecture
 
@@ -55,7 +75,18 @@ flowchart TD
     UI --> USERS["Viewer · Analyst · Admin"]
 ```
 
-Warehouse schemas, service boundaries and database permissions are described in [the architecture guide](docs/architecture.md).
+[Architecture and trust boundaries](docs/architecture.md)
+
+## Features and technology stack
+
+| Capability | Implementation |
+| --- | --- |
+| Warehouse | PostgreSQL raw schema, dbt staging and six aggregate marts; source validation and reconciliation |
+| Orchestration | Manually triggered Airflow warehouse refresh; separate model-candidate workflow |
+| Dashboards | Streamlit KPI cards and demographic, admission/discharge and length-of-stay analytics; historical Power BI report |
+| Predictions | FastAPI batch scoring (up to 500 encounters), XGBoost and selected-row TreeSHAP |
+| Knowledge assistant | Local embeddings, hybrid pgvector retrieval, cited RAG answers and insufficient-evidence abstention |
+| Natural-language analytics | Local Qwen model, SQL validation and restricted read-only access to five allowlisted marts |
 
 ### Technology stack
 
@@ -70,157 +101,51 @@ Warehouse schemas, service boundaries and database permissions are described in 
 | Business intelligence | Power BI |
 | Packaging and testing | Docker Compose, pytest |
 
-## Data and warehouse
+**Security:** JWT authentication and viewer/analyst/admin roles, scoped PostgreSQL identities, file-backed secrets, bounded requests and read-only SQL execution. [Security and permissions](docs/api_security.md) · [Warehouse identities](docs/warehouse_roles.md)
 
-The [UCI Diabetes 130-US Hospitals for Years 1999–2008 dataset](https://doi.org/10.24432/C5230J) contains 101,766 encounters and 50 source columns. The loader validates the source, then publishes to `raw.raw_diabetes_encounters`. dbt transforms the data through `analytics_staging` and publishes the following marts in `analytics`:
+**Validation:** The completed local release passed 257 automated tests (0 failed, 0 skipped), offline dbt parsing, warehouse reconciliation, and live integration checks. [Release verification](docs/release_validation.md)
 
-- `mart_readmission_overall`: authoritative single-row KPI totals.
-- `mart_readmission_by_age`, `mart_readmission_by_gender`, `mart_readmission_by_race` and `mart_readmission_by_length_of_stay`: subgroup analytics.
-- `mart_readmission_kpis`: published grouped indicators.
+## Setup
 
-Airflow validates an isolated dbt build before production publication. The manual warehouse refresh is separate from model training. Subgroup counts below 30 are suppressed; overall totals and subgroup rates are not calculated from those suppressed groups. Combined totals may reveal suppressed residuals.
-
-The target maps `<30` to positive and `>30` or `NO` to negative. Unknown or missing outcomes are excluded and reported. See the [data contract](docs/data_contract.md) and [data engineering guide](docs/data_engineering.md).
-
-## Model development and serving
-
-The benchmark compares 11 candidate classifiers using patient-grouped train, validation and held-out test partitions. Both identifiers and the original outcome are excluded from the 47 serving features; `patient_nbr` is used for grouping. Preprocessing is fitted on training data only.
-
-Models are selected by validation PR-AUC (average precision), with validation F1 as a tie-break. The decision threshold is tuned on validation data only; only the selected candidate is evaluated on the held-out test partition. Candidate runs never automatically replace the serving artifact.
-
-The validated local deployment uses XGBoost with a decision threshold of approximately **0.558**. The authenticated API scores batches of up to 500 encounters and can explain one selected row using TreeSHAP. Scores are uncalibrated; attributions are associations, not causal or clinical explanations. See [benchmark methodology and evaluation](docs/model_benchmark.md).
-
-## AI-assisted analytics
-
-**Knowledge assistant.** Approved documents are chunked and embedded with `sentence-transformers/all-MiniLM-L6-v2` (384 dimensions). PostgreSQL combines vector similarity and full-text retrieval, and the local Qwen model generates structured responses. The server validates citations against the retrieved chunks. Insufficient evidence returns a fixed abstention rather than an invented answer. Citations establish source membership, not factual entailment.
-
-**Natural-language SQL.** Analyst and admin requests are constrained to five allowlisted aggregate marts, excluding the overall mart and raw records. SQL is independently validated and executed using an isolated query identity in a read-only transaction with a five-second statement timeout and a 500-row result limit.
-
-Example verified locally:
-
-> Which age band has the highest early readmission rate? Show the age band and the rate.
-
-| Age band | Early readmission rate |
-| --- | ---: |
-| [20-30) | 14.24% |
-
-The underlying group contained 236 early readmission encounters out of 1,657 eligible encounters. Generated SQL and factual claims still require human review. See [RAG and NL-to-SQL](docs/llm_rag.md).
-
-## Access and security
-
-| Workflow | Viewer | Analyst | Admin |
-| --- | --- | --- | --- |
-| Aggregate dashboard | Yes | Yes | Yes |
-| Knowledge assistant, when enabled | Yes | Yes | Yes |
-| Batch scoring and explanation, when enabled | No | Yes | Yes |
-| Natural-language analytics, when enabled | No | Yes | Yes |
-
-FastAPI uses the restricted `healthcare_api` login; loader and dbt use dedicated identities. NL-to-SQL uses `healthcare_query` and the non-login `healthcare_nl2sql_reader` role. Runtime credentials are file-backed, the API runs non-root, JWT claims are validated, login attempts are rate-limited and request bodies are bounded. Service ports default to loopback, and interactive API documentation is disabled. Airflow metadata still uses the privileged application identity.
-
-See [API security](docs/api_security.md) and [warehouse roles](docs/warehouse_roles.md).
-
-## Run locally
-
-**Prerequisites:** Git, Docker Desktop with Docker Compose, Python 3.11 for local development, and sufficient memory and disk space.
+Prerequisites: Git, Docker Desktop with Docker Compose, Python 3.11 for local development, and sufficient disk and memory resources.
 
 ```bash
 git clone https://github.com/sangammis/Healthcare-Readmission-Analytics.git
 cd Healthcare-Readmission-Analytics
 ```
 
-**First installation:** Follow the [local setup and operations guide](docs/project_closure.md) to initialize PostgreSQL, provision restricted roles, publish the warehouse, configure file-backed credentials and create a platform account. Use the existing [.env.example](.env.example) as a template; never commit actual secrets. A fresh clone is not a provisioned installation.
+**First installation:** Complete PostgreSQL, warehouse, credentials and account provisioning using the [setup guide](docs/setup.md). A fresh clone is not a provisioned installation.
 
-**Start an already configured installation:**
+Start an already provisioned installation:
 
 ```bash
 docker compose up -d postgres api ui
 docker compose ps
 ```
 
-| Service | Local address |
+| Local service | Address |
 | --- | --- |
-| Streamlit application | `http://127.0.0.1:8501` |
+| Streamlit UI | `http://127.0.0.1:8501` |
 | API readiness | `http://127.0.0.1:8000/health/ready` |
-| API liveness | `http://127.0.0.1:8000/health/live` |
-| Airflow web UI (orchestration profile) | `http://127.0.0.1:8080` |
+| Airflow (orchestration profile) | `http://127.0.0.1:8080` |
 
-Start the existing Airflow and Ollama profiles only when their workloads are needed. RAG and prediction require corresponding image dependencies, local model/cache or serving artifact, and feature configuration. NL-to-SQL is disabled by default and requires the restricted query login and the documented Compose override. Use the same Compose files for subsequent operations. Detailed commands, initialization, shutdown and backup recovery are in the [operations guide](docs/project_closure.md).
+Use [setup and operations](docs/setup.md) for profiles, feature configuration, recovery and runtime checks. The local URLs are available only on the machine running the stack.
 
-## Validation
+## Limitations
 
-The completed local release was validated with **257 automated tests passed, 0 failed, 0 skipped** (four existing dependency/convergence warnings). Offline dbt parsing and Git whitespace checks passed. Live verification included:
+- Retrospective 1999–2008 dataset; the source label is not a timestamp-verified 30-day outcome.
+- Uncalibrated scores, modest predictive performance and no prospective clinical validation.
+- Aggregate suppression is not a formal privacy guarantee.
+- Generated SQL and RAG answers require human review despite guardrails.
+- Validated on an 8 GB MacBook Air with CPU inference; concurrent workload capacity is not established.
+- Local loopback deployment only, not a public or clinical production system.
 
-- Successful warehouse DAG execution and repeat-load idempotency, with source fingerprints and unchanged KPI results.
-- Matching isolated and production marts, including the single-row overall mart.
-- Verified database restore, restricted role access, JWT rejection, viewer denial, login throttling and request-size limits.
-- Synthetic XGBoost batch scoring and TreeSHAP reconstruction; unchanged serving artifact and source CSV checksums.
-- Cited RAG success, unsupported-question abstention and verified natural-language aggregate queries.
-- Healthy API, Streamlit and Airflow endpoints.
+## Further documentation
 
-For supported local development dependencies, install the relevant requirement files and run the suite from the repository root:
-
-```bash
-python -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt -r requirements-ai.txt -r requirements-ml.txt \
-  -r requirements-model-serving.txt -r requirements-dbt.txt
-python -m pytest -q
-```
-
-Some tests require a locally available serving artifact to exercise fitted-model equivalence. The suite includes mocked integration tests; a fresh run is not a substitute for live database and runtime verification.
-
-## Repository layout
-
-```text
-airflow/       DAGs, dbt profiles
-app/           API, Streamlit, authentication, AI and prediction services
-data/raw/      UCI source CSV
-dbt/           warehouse models, macros and tests
-docker/        PostgreSQL initialization
-docs/          architecture, methodology and operational guides
-evaluation/    AI evaluation cases
-notebooks/     exploratory analysis
-powerbi/       Power BI report and historical screenshots
-scripts/       validation, loading, ingestion and operational tools
-sql/           SQL assets, migrations, privileges and preflight checks
-src/           analysis and ML pipeline
-tests/         automated regression tests
-```
-
-## Exploratory analysis and Power BI
-
-The original Power BI report and exploratory analysis are retained alongside the current platform.
-
-![Original Power BI readmission distribution and admission type analysis](powerbi/Screenshot1.png)
-
-*Historical Power BI exploratory visualization. The source observations are encounters; older chart labels referring to "patients" should not be interpreted as unique-patient counts.*
-
-[Power BI report and original visual assets](powerbi/)
-
-## Limitations and responsible use
-
-- Retrospective dataset from 1999–2008; no exact later readmission timestamps for independent 30-day verification.
-- Uncalibrated model scores; no prospective clinical validation or treatment recommendation.
-- Small-group suppression does not guarantee privacy when overlapping aggregates are combined.
-- Local language models can produce incorrect SQL and inadequately supported answers despite guardrails.
-- Validated on an 8 GB MacBook Air with CPU inference. Cold model loading can be slow; avoid simultaneous Airflow, model training and inference workloads. Concurrent workload capacity is not established.
-- Local loopback exposure is the validated deployment scope; this is not a public or clinical production deployment.
-
-## Documentation
-
-| Guide | Topics |
-| --- | --- |
-| [Architecture](docs/architecture.md) | Data flow and trust boundaries |
-| [Local setup and operations](docs/project_closure.md) | Provisioning, startup, shutdown and recovery |
-| [Data engineering](docs/data_engineering.md) / [Airflow](docs/airflow.md) | Warehouse workflow and reconciliation |
-| [Dashboard](docs/dashboard.md) | KPI definitions and suppression |
-| [Model benchmark](docs/model_benchmark.md) | Evaluation and explainability |
-| [LLM and RAG](docs/llm_rag.md) | Local AI contracts and evaluation |
-| [API security](docs/api_security.md) / [Warehouse roles](docs/warehouse_roles.md) | Credentials, authorization and database permissions |
-| [Data contract](docs/data_contract.md) / [Provenance](docs/dataset_provenance.md) | Source, labels and attribution |
+[Data engineering](docs/data_engineering.md) · [Airflow](docs/airflow.md) · [Data contract](docs/data_contract.md) · [RAG and NL-to-SQL](docs/llm_rag.md) · [Dataset provenance](docs/dataset_provenance.md)
 
 ## Dataset attribution
 
 Clore, J., Cios, K., DeShazo, J., & Strack, B. (2014). *Diabetes 130-US Hospitals for Years 1999–2008* [Dataset]. UCI Machine Learning Repository. [DOI: 10.24432/C5230J](https://doi.org/10.24432/C5230J).
 
-The dataset is distributed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The dataset license does not itself establish the licensing terms of other repository assets.
+Dataset license: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). This license does not establish the licensing terms of other repository assets.

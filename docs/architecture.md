@@ -50,9 +50,27 @@ The validated hardware is an 8 GB MacBook Air with CPU inference. Keep heavy wor
 
 The project uses a dataset-defined early readmission label, uncalibrated scores and retrospective results. It is not a clinical decision system. Small-group suppression is not a formal privacy guarantee. Do not ingest real patient records or protected health information.
 
+## Repository layout
+
+```text
+airflow/       DAGs, dbt profiles
+app/           API, Streamlit, authentication, AI and prediction services
+data/raw/      UCI source CSV
+dbt/           warehouse models, macros and tests
+docker/        PostgreSQL initialization
+docs/          architecture, methodology and operational guides
+evaluation/    AI evaluation cases
+notebooks/     exploratory analysis
+powerbi/       Power BI report and historical screenshots
+scripts/       validation, loading, ingestion and operational tools
+sql/           SQL assets, migrations, privileges and preflight checks
+src/           analysis and ML pipeline
+tests/         automated regression tests
+```
+
 ## Related guides
 
-- [Local setup and operations](project_closure.md)
+- [Local setup and operations](setup.md)
 - [Data engineering and reconciliation](data_engineering.md)
 - [Airflow orchestration](airflow.md)
 - [Dashboard definitions](dashboard.md)

@@ -1,6 +1,6 @@
 .git
 .github
-.venv
+.venv*
 venv
 __pycache__
 .pytest_cache
@@ -17,3 +17,14 @@ reports
 mlruns
 .terraform
 terraform.tfstate*
+
+# Keep local credentials and backups out of image build contexts
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/*.dump
+**/*.backup
+**/secrets
+**/.private
+**/.user.yml

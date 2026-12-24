@@ -3,11 +3,14 @@
 Run the patient-grouped benchmark after validating the source CSV:
 
 ```bash
-python src/model_benchmark.py \
+python scripts/run_model_candidate.py \
   --input data/raw/diabetes_130_raw.csv \
-  --output reports/model_benchmark.json \
-  --model-output reports/best_readmission_model.joblib
+  --output-root reports/model_candidates --run-id review_001
 ```
+
+Candidate training never promotes the result. Review its manifest and report
+before separately approving deployment. The benchmark entry point requires
+an explicit model output and rejects the serving artifact path.
 
 The benchmark evaluates 11 candidates: Logistic Regression, Decision Tree,
 Random Forest, Extra Trees, AdaBoost, SGD Logistic, Passive Aggressive
@@ -48,6 +51,23 @@ calibrated. Several linear margin estimators do not produce probabilities, so
 their decision scores are used for ranking and threshold selection and Brier
 score is omitted. Probability calibration and decision-curve analysis remain
 separate evaluation work.
+
+## Batch prediction input
+
+Batch prediction requests must include every feature key from the selected
+model's feature contract in each record. Use an explicit null for a missing
+value when imputation is intended. An omitted key produces a validation error.
+
+The batch API also accepts an optional zero-based `explain_row` index. For a
+binary XGBoost artifact, the response includes TreeSHAP contributions for
+that row on the log odds scale. The base value, displayed contributions and
+remaining contribution sum to the model margin. Streamlit can request an
+explanation for a selected result row. Other model types currently return an
+explanation availability status and reason while predictions remain available.
+The batch response includes `explanation_capability` for all estimators.
+Only binary logistic XGBoost currently supports per-record contributions.
+These contributions describe model
+associations and do not establish clinical causes.
 
 ## Model artifact and SHAP
 

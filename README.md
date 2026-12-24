@@ -33,147 +33,60 @@ The validator returns a non-zero exit status for blocking issues such as
 missing required columns, duplicate or missing identifiers, and invalid
 numeric count ranges. Missing or unknown outcomes are reported for exclusion.
 
-## Local platform (default; no AWS required)
+## Platform architecture
 
-Requirements: Docker Desktop / Docker Engine with Compose.
+The local-first platform connects PostgreSQL with pgvector, dbt, Airflow,
+FastAPI and Streamlit. XGBoost supplies the serving prediction pipeline and
+TreeSHAP provides per-record explanations where supported. Ollama powers the
+optional local RAG and guarded NL-to-SQL workflows.
+
+The warehouse loads the source CSV into `raw.raw_diabetes_encounters`.
+dbt builds `analytics_staging` and six `analytics` aggregate marts. Airflow
+validates an isolated build before production publication. The authenticated
+dashboard reads published aggregates only. The overall mart supplies KPI cards;
+five subgroup marts are eligible for NL-to-SQL. Candidate model training is a
+separate manual DAG and never promotes a model automatically.
+
+FastAPI uses the restricted `healthcare_api` identity. Ingestion and dbt use
+separate identities; the optional query login assumes the non-login
+`healthcare_nl2sql_reader` in a read-only transaction. Admins and analysts
+can use prediction and query endpoints; viewers have dashboard access.
+Airflow metadata still uses the privileged application identity. See
+[API security](docs/api_security.md) and [warehouse roles](docs/warehouse_roles.md).
+
+## Local operations
+
+Read the [closure and operations guide](docs/project_closure.md) before starting
+services. It covers private credentials, approved provisioning, startup,
+optional NL-to-SQL, shutdown, recovery and acceptance checks. Commands that
+change runtime or database state require operator approval.
+
+For an already provisioned installation with private secret paths and required
+Compose settings configured in the launch shell, start the core services with
 
 ```bash
-cp .env.example .env
-# Set a unique POSTGRES_PASSWORD and a random JWT_SECRET in .env.
-docker compose up --build -d
+docker compose up -d postgres api ui
 docker compose ps
-docker compose exec api python scripts/apply_migrations.py
 ```
 
-Run the migration command even when using an existing PostgreSQL volume; it
-creates the version ledger and applies any platform migrations not already
-recorded.
+The UI is at http://127.0.0.1:8501 and API readiness at
+http://127.0.0.1:8000/health/ready. API documentation routes are disabled.
+Airflow and Ollama are opt-in profiles. Bindings default to loopback.
+Do not expose services directly to the public internet.
 
-- Streamlit UI: http://localhost:8501 (also reachable by trusted devices on
-  the same private Wi-Fi network; do not port-forward it to the public internet).
-- FastAPI docs: http://localhost:8000/docs
-- PostgreSQL: localhost:5432 (bound to loopback only).
-- pgvector is enabled by the Postgres init scripts.
-- Ollama is optional: `docker compose --profile llm up -d ollama`.
+## Documentation
 
-Create the first admin user:
+- [Architecture](docs/architecture.md) and [data contract](docs/data_contract.md)
+- [Data engineering](docs/data_engineering.md) and [Airflow](docs/airflow.md)
+- [Dashboard definitions and suppression](docs/dashboard.md)
+- [API security](docs/api_security.md) and [warehouse identities](docs/warehouse_roles.md)
+- [Local LLM, RAG and NL-to-SQL](docs/llm_rag.md)
+- [Model benchmarking and explainability](docs/model_benchmark.md)
+- [Dataset provenance and attribution](docs/dataset_provenance.md)
 
-```bash
-docker compose exec api python scripts/create_user.py --username admin --role admin
-```
-
-The command prompts for a password (minimum 12 characters). Additional users
-can be created with roles `analyst` or `viewer`. JWT sessions expire after
-60 minutes and active-user/role changes invalidate old tokens.
-
-## Data engineering workflow
-
-Start PostgreSQL and the API, then load the source CSV:
-
-```bash
-docker compose up --build -d postgres api
-docker compose exec api python scripts/load_raw_to_postgres.py
-```
-
-The loader preserves source fields as text. It refuses to truncate a populated
-raw table unless you explicitly pass `--replace`.
-
-Configure dbt using [dbt/profiles.yml.example](dbt/profiles.yml.example),
-then run:
-
-```bash
-pip install -r requirements-data.txt
-dbt debug --project-dir dbt --profiles-dir ~/.dbt
-dbt run --project-dir dbt --profiles-dir ~/.dbt
-dbt test --project-dir dbt --profiles-dir ~/.dbt
-```
-
-The default NL-to-SQL allowlist contains only curated aggregate marts in
-`analytics`; patient-level staging views live separately in
-`analytics_staging` and are not accessible to the agent.
-After the models are built, set `ENABLE_NL2SQL=true` in `.env`, start Ollama,
-pull the configured model and restart the API:
-
-```bash
-docker compose --profile llm up -d ollama
-docker compose exec ollama ollama pull qwen2.5:3b
-docker compose up -d --build api ui
-```
-
-The Streamlit **Ask analytics** tab sends questions through the LangGraph
-workflow. The workflow discovers only allowlisted schema metadata, generates
-SQL, validates it with SQLGlot, then executes it in a read-only transaction
-with a statement timeout and row cap. Only admin and analyst roles can run
-analytics queries.
-
-## Local RAG workflow
-
-RAG is optional because Sentence Transformers/PyTorch increase image size and
-local memory use. Set `INSTALL_AI=true` and `ENABLE_RAG=true` in `.env`, then
-rebuild the API:
-
-```bash
-docker compose --profile llm up -d ollama
-docker compose exec ollama ollama pull qwen2.5:3b
-docker compose up -d --build api
-docker compose exec api python scripts/apply_migrations.py
-docker compose exec api python scripts/ingest_knowledge.py docs/approved/example-policy.md
-```
-
-Only ingest documents you are authorized to use. The default embedding model
-is 384-dimensional and must match the pgvector schema. The Streamlit
-**Knowledge assistant** tab returns answers with retrieved source/chunk
-citations. See [LLM and RAG guide](docs/llm_rag.md).
-
-## Machine-learning benchmark and explanations
-
-Install optional ML dependencies and run the 11-model patient-grouped
-benchmark:
-
-```bash
-pip install -r requirements-ml.txt
-python src/model_benchmark.py
-python src/explain_model.py
-```
-
-Candidates are selected on validation PR-AUC; only the selected candidate is
-evaluated on the held-out test set. The selected pipeline and its required feature contract are saved under
-`reports/`. To enable optional batch inference in FastAPI, set
-`INSTALL_MODEL_SERVING=true` and `PREDICTION_ENABLED=true` in `.env`, then
-rebuild the API. The Streamlit **Batch predictions** tab accepts CSV batches
-of up to 500 rows. Identifier and outcome columns are removed before scoring.
-The SHAP script generates a descriptive feature-attribution summary. See
-[model benchmark guide](docs/model_benchmark.md).
-
-## Optional Airflow orchestration
-
-An optional Airflow profile provides a manually triggered pipeline:
-source validation → raw PostgreSQL reload → dbt run → dbt tests → 11-model
-patient-grouped benchmark. It is not started by default:
-
-```bash
-docker compose --profile orchestration build airflow-init
-docker compose --profile orchestration run --rm airflow-init
-docker compose --profile orchestration up -d airflow-webserver airflow-scheduler
-```
-
-Configure the Airflow secrets in `.env` first. Open http://localhost:8080 and
-trigger `healthcare_readmission_refresh`. The DAG reloads the raw table with
-an explicit replace operation and is manual-only. See
-[Airflow orchestration guide](docs/airflow.md).
-
-## Application architecture
-
-- Streamlit: authenticated analyst workspace.
-- FastAPI: authentication, RBAC, health checks and agent API endpoints.
-- PostgreSQL + pgvector: relational data, knowledge chunks and vector search.
-- dbt Core: staging transformations and KPI mart.
-- LangGraph + SQLGlot: bounded, guarded NL-to-SQL orchestration.
-- Ollama + Sentence Transformers: optional local inference and embeddings.
-- MLflow and SHAP: optional experiment tracking and model explanation.
-- Docker Compose: local development; AWS is a separate optional configuration.
-
-See [architecture](docs/architecture.md).
+For local development, use the existing configured environment and run
+`python -m pytest -q`. Tests do not replace live permission and integration
+checks. Model candidates require independent validation and explicit promotion.
 
 ## Optional AWS deployment
 

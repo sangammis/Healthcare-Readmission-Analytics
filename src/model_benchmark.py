@@ -22,7 +22,6 @@ from sklearn.ensemble import (
 )
 from sklearn.linear_model import (
     LogisticRegression,
-    PassiveAggressiveClassifier,
     RidgeClassifier,
     SGDClassifier,
 )
@@ -76,8 +75,8 @@ def build_models(y_train: pd.Series) -> dict:
             loss="log_loss", class_weight="balanced", max_iter=1500,
             tol=1e-3, random_state=42,
         ),
-        "Passive Aggressive": PassiveAggressiveClassifier(
-            C=1.0,
+        "Passive Aggressive": SGDClassifier(
+            loss="hinge", penalty=None, learning_rate="pa1", eta0=1.0,
             class_weight="balanced",
             max_iter=1500,
             tol=1e-3,
@@ -207,8 +206,15 @@ def _subgroup_metrics(
 def run_benchmark(
     input_path: str | Path,
     output_path: str | Path,
-    model_output_path: str | Path = "reports/best_readmission_model.joblib",
+    model_output_path: str | Path,
+    *,
+    track: bool = True,
 ) -> dict:
+    serving = (PROJECT_ROOT / "reports/best_readmission_model.joblib").resolve()
+    if serving in {Path(model_output_path).resolve(), Path(output_path).resolve()}:
+        raise ValueError("Training cannot write the serving artifact; use a candidate path")
+    if Path(model_output_path).resolve() == Path(output_path).resolve():
+        raise ValueError("Model and report outputs must be different")
     raw = pd.read_csv(input_path, low_memory=False)
     labelled, target_summary = build_target(raw)
     if target_summary["positive_rows"] == 0 or target_summary["negative_rows"] == 0:
@@ -233,6 +239,14 @@ def run_benchmark(
     X_train = train.drop(columns=["target_early_readmission"])
     X_validation = validation.drop(columns=["target_early_readmission"])
     X_test = test.drop(columns=["target_early_readmission"])
+    # Convert pandas nullable string columns to object with np.nan
+    # so scikit-learn imputers can handle missing values consistently.
+    for frame in (X_train, X_validation, X_test):
+        string_columns = frame.select_dtypes(include=["string"]).columns
+        for column in string_columns:
+            frame[column] = frame[column].astype(object).where(
+                frame[column].notna(), np.nan
+            )
 
     results = {}
     selected_name = None
@@ -356,7 +370,7 @@ def run_benchmark(
     destination.write_text(json.dumps(report, indent=2), encoding="utf-8")
 
     tracking_uri = os.getenv("MLFLOW_TRACKING_URI")
-    if tracking_uri:
+    if track and tracking_uri:
         import mlflow
 
         mlflow.set_tracking_uri(tracking_uri)
@@ -395,7 +409,7 @@ if __name__ == "__main__":
     parser.add_argument("--output", default="reports/model_benchmark.json")
     parser.add_argument(
         "--model-output",
-        default="reports/best_readmission_model.joblib",
+        required=True,
     )
     args = parser.parse_args()
     result = run_benchmark(args.input, args.output, args.model_output)

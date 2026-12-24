@@ -1,9 +1,13 @@
 """Authenticated Streamlit workspace for analytics questions and knowledge retrieval."""
+import hashlib
+from io import BytesIO
+
 import pandas as pd
 import requests
 import streamlit as st
 
 from app.config import get_settings
+from app.dashboard_view import chart_frame, display_value, format_percent
 
 settings = get_settings()
 st.set_page_config(
@@ -94,6 +98,60 @@ with overview:
         "Use the analytics tab for approved aggregate KPI questions. "
         "Use the knowledge tab for answers grounded in approved documents."
     )
+    if st.button("Refresh aggregate dashboard"):
+        st.session_state.pop("aggregate_dashboard", None)
+        try:
+            response = api_request("GET", "/api/v1/dashboard")
+            if response.ok:
+                st.session_state.aggregate_dashboard = response.json()
+            else:
+                st.error(response.json().get("detail", "Dashboard unavailable."))
+        except requests.RequestException:
+            st.error("The dashboard API is unavailable.")
+    dashboard = st.session_state.get("aggregate_dashboard")
+    if dashboard is not None:
+        overall = dashboard.get("overall") or {}
+        cards = (
+            ("Total encounters", "total_encounters", "count"),
+            ("Eligible encounters", "eligible_encounters", "count"),
+            ("Early readmissions", "early_readmission_encounters", "count"),
+            ("Overall readmission rate", "early_readmission_rate", "rate"),
+            ("Average length of stay", "average_length_of_stay_days", "days"),
+        )
+        for column, (label, key, kind) in zip(st.columns(5), cards):
+            column.metric(label, display_value(overall.get(key), kind))
+        if dashboard.get("overall_availability"):
+            st.caption(dashboard["overall_availability"])
+        for field, key, title in (
+            ("by_age", "age_band", "Age band"),
+            ("by_gender", "gender", "Gender"),
+            ("by_race", "race", "Race"),
+            ("by_length_of_stay", "length_of_stay_days", "Length of stay (days)"),
+        ):
+            st.subheader(f"Early readmission by {title.lower()}")
+            frame = chart_frame(dashboard.get(field) or [], key)
+            if frame.empty:
+                st.info("No published groups are available.")
+                continue
+            chart = frame.dropna(subset=[key, "Readmission (%)"]).copy()
+            if not chart.empty:
+                chart[key] = chart[key].astype(str)
+                st.bar_chart(chart.set_index(key)["Readmission (%)"])
+            table = frame.drop(columns=["Readmission (%)"]).copy()
+            table["early_readmission_rate"] = table["early_readmission_rate"].map(format_percent)
+            st.dataframe(table, use_container_width=True)
+        published = dashboard.get("published_kpis") or []
+        if published:
+            st.subheader("Published admission and discharge KPIs")
+            kpis = pd.DataFrame(published)
+            if "early_readmission_rate" in kpis:
+                kpis["early_readmission_rate"] = kpis["early_readmission_rate"].map(format_percent)
+            st.dataframe(kpis, use_container_width=True)
+        st.caption(
+            "Rates use the dataset-defined early-readmission label. Unknown targets "
+            "are excluded and groups with fewer than 30 eligible encounters are suppressed. "
+            "Published group totals can differ. For retrospective research use only."
+        )
 
 with analytics:
     st.subheader("Ask a question about approved analytics")
@@ -122,7 +180,8 @@ with analytics:
             else:
                 try:
                     result = api_request(
-                        "POST", "/api/v1/query", json={"question": question}
+                        "POST", "/api/v1/query", json={"question": question},
+                        timeout=(5, 700),
                     )
                     if result.ok:
                         payload = result.json()
@@ -165,6 +224,7 @@ with knowledge:
                         "POST",
                         "/api/v1/knowledge/ask",
                         json={"question": knowledge_question},
+                        timeout=(5, 350),
                     )
                     if result.ok:
                         payload = result.json()
@@ -211,55 +271,110 @@ with predictions:
         )
         if prediction_file is not None:
             try:
-                input_frame = pd.read_csv(prediction_file)
+                upload_bytes = prediction_file.getvalue()
+                input_frame = pd.read_csv(BytesIO(upload_bytes))
+                if input_frame.empty:
+                    st.error("The CSV must contain at least one encounter row.")
+                    st.stop()
+                upload_key = hashlib.sha256(upload_bytes).hexdigest()
+                if st.session_state.get("prediction_upload_key") != upload_key:
+                    st.session_state.pop("prediction_result", None)
+                    st.session_state.pop("prediction_explanation", None)
+                    st.session_state.prediction_upload_key = upload_key
                 st.write(f"Loaded {len(input_frame):,} rows.")
+                excluded = [
+                    "encounter_id",
+                    "patient_nbr",
+                    "readmitted",
+                    "target_early_readmission",
+                ]
+                model_features = input_frame.drop(columns=excluded, errors="ignore")
+                model_features = model_features.astype(object).where(
+                    pd.notna(model_features), None
+                )
                 if len(input_frame) > 500:
                     st.error("Please split the file into batches of 500 rows or fewer.")
                 elif st.button("Generate predictions", type="primary"):
-                    excluded = [
-                        "encounter_id",
-                        "patient_nbr",
-                        "readmitted",
-                        "target_early_readmission",
-                    ]
-                    model_features = input_frame.drop(
-                        columns=excluded,
-                        errors="ignore",
-                    )
-                    model_features = model_features.astype(object).where(
-                        pd.notna(model_features), None
-                    )
+                    st.session_state.pop("prediction_result", None)
+                    st.session_state.pop("prediction_explanation", None)
                     response = api_request(
                         "POST",
                         "/api/v1/predict/batch",
                         json={"records": model_features.to_dict(orient="records")},
                     )
                     if response.ok:
-                        payload = response.json()
-                        prediction_frame = pd.DataFrame(payload["predictions"])
-                        result_frame = pd.concat(
-                            [
-                                input_frame.reset_index(drop=True),
-                                prediction_frame.drop(columns=["row_index"]),
-                            ],
-                            axis=1,
-                        )
-                        st.write(f"Model: **{payload['model_name']}**")
-                        st.caption(
-                            f"Threshold: {payload['threshold']:.5f} · "
-                            f"Score type: {payload['score_type']}"
-                        )
-                        st.dataframe(result_frame, use_container_width=True)
-                        st.download_button(
-                            "Download prediction results",
-                            result_frame.to_csv(index=False).encode("utf-8"),
-                            file_name="readmission_predictions.csv",
-                            mime="text/csv",
-                        )
-                        st.caption(payload["warning"])
+                        st.session_state.prediction_result = response.json()
                     else:
                         st.error(response.json().get("detail", "Prediction request failed."))
-            except (pd.errors.ParserError, UnicodeDecodeError):
+                payload = st.session_state.get("prediction_result")
+                if payload and len(input_frame) <= 500:
+                    prediction_frame = pd.DataFrame(payload["predictions"])
+                    result_frame = pd.concat(
+                        [
+                            input_frame.reset_index(drop=True),
+                            prediction_frame.drop(columns=["row_index"]),
+                        ],
+                        axis=1,
+                    )
+                    st.write(f"Model: **{payload['model_name']}**")
+                    st.caption(
+                        f"Threshold: {payload['threshold']:.5f} · "
+                        f"Score type: {payload['score_type']}"
+                    )
+                    st.dataframe(result_frame, use_container_width=True)
+                    st.download_button(
+                        "Download prediction results",
+                        result_frame.to_csv(index=False).encode("utf-8"),
+                        file_name="readmission_predictions.csv",
+                        mime="text/csv",
+                    )
+                    st.caption(payload["warning"])
+                    capability = payload.get("explanation_capability", {})
+                    if not capability.get("available", False):
+                        st.info(capability.get("reason") or "Explanations are unavailable for this model.")
+                        continue_explanation = False
+                    else:
+                        continue_explanation = True
+                    row = None
+                    if continue_explanation:
+                        row = st.selectbox(
+                            "Encounter row to explain",
+                            range(len(input_frame)),
+                            format_func=lambda i: f"Row {i + 1}",
+                        )
+                    if continue_explanation and st.button("Explain selected prediction"):
+                        st.session_state.pop("prediction_explanation", None)
+                        response = api_request(
+                            "POST", "/api/v1/predict/batch",
+                            json={
+                                "records": [model_features.iloc[row].to_dict()],
+                                "explain_row": 0,
+                            },
+                        )
+                        if response.ok:
+                            details = response.json()["explanation"]
+                            if details.get("available", False):
+                                st.session_state.prediction_explanation = (row, details)
+                            else:
+                                st.info(details.get("reason") or "Explanation unavailable.")
+                        else:
+                            st.error(response.json().get("detail", "Explanation failed."))
+                    explanation = st.session_state.get("prediction_explanation")
+                    if explanation and explanation[0] == row:
+                        details = explanation[1]
+                        st.caption(
+                            "TreeSHAP contributions on the model's log odds scale. "
+                            "These describe associations, not clinical causes."
+                        )
+                        st.bar_chart(
+                            pd.DataFrame(details["contributions"]).set_index("feature")
+                        )
+                        st.caption(
+                            f"Base value {details['base_value']:.3f} · "
+                            f"Other contributions {details['other_contribution']:.3f} · "
+                            f"Model output {details['model_output']:.3f}"
+                        )
+            except (pd.errors.ParserError, pd.errors.EmptyDataError, UnicodeDecodeError):
                 st.error("The uploaded file could not be read as a valid CSV.")
             except requests.RequestException:
                 st.error("The prediction API is unavailable.")

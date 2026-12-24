@@ -30,7 +30,7 @@ def main() -> None:
     )
     parser.add_argument(
         "--model-output",
-        default=str(PROJECT_ROOT / "reports/best_readmission_model.joblib"),
+        required=True,
     )
     args = parser.parse_args()
 

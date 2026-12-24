@@ -13,29 +13,25 @@ x-airflow-common: &airflow-common
     AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
     AIRFLOW_ADMIN_USER: ${AIRFLOW_ADMIN_USER:-airflow}
     AIRFLOW_ADMIN_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD}
-    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     DB_HOST: postgres
     DB_PORT: "5432"
     DB_NAME: healthcare
-    DB_USER: healthcare_app
-    DB_PASSWORD: ${POSTGRES_PASSWORD}
     DBT_HOST: postgres
     DBT_PORT: "5432"
     DBT_DBNAME: healthcare
-    DBT_USER: healthcare_app
-    DBT_PASSWORD: ${POSTGRES_PASSWORD}
     DBT_SCHEMA: analytics
   user: "${AIRFLOW_UID:-50000}:0"
   volumes:
     - ./airflow/dags:/opt/airflow/dags:ro
-    - ./airflow/project:/opt/airflow/project:ro
     - ./app:/opt/airflow/project/app:ro
     - ./scripts:/opt/airflow/project/scripts:ro
     - ./src:/opt/airflow/project/src:ro
     - ./data/raw:/opt/airflow/project/data/raw:ro
     - ./dbt:/opt/airflow/project/dbt:ro
     - ./airflow/dbt_profiles:/opt/airflow/project/airflow/dbt_profiles:ro
-    - ./reports:/opt/airflow/project/reports
+    - ./reports:/opt/airflow/project/reports:ro
+    - warehouse_reports:/opt/airflow/project/warehouse_runs
+    - model_candidates:/opt/airflow/project/model_candidates
   depends_on:
     postgres:
       condition: service_healthy
@@ -64,22 +60,32 @@ services:
       args:
         INSTALL_AI: ${INSTALL_AI:-false}
         INSTALL_MODEL_SERVING: ${INSTALL_MODEL_SERVING:-false}
-    env_file: .env
+    group_add:
+      - "${PLATFORM_SECRET_GID:-1000}"
     environment:
       ENVIRONMENT: local
       DB_HOST: postgres
       DB_PORT: 5432
       DB_NAME: healthcare
-      DB_USER: healthcare_app
-      DB_PASSWORD: ${POSTGRES_PASSWORD:-change_me_local_only}
-      JWT_SECRET: ${JWT_SECRET}
-      ENABLE_NL2SQL: ${ENABLE_NL2SQL:-false}
+      API_DB_PASSWORD_FILE: /run/secrets/api_db_password
+      JWT_SECRET_FILE: /run/secrets/api_jwt_secret
+      ENABLE_NL2SQL: "false"
+      MODEL_NAME: ${MODEL_NAME:-qwen2.5:3b}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
+      ENABLE_RERANKER: ${ENABLE_RERANKER:-false}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-sentence-transformers/all-MiniLM-L6-v2}
       ENABLE_RAG: ${ENABLE_RAG:-false}
       PREDICTION_ENABLED: ${PREDICTION_ENABLED:-false}
       MODEL_ARTIFACT_PATH: /app/reports/best_readmission_model.joblib
+      HOME: /tmp
+      HF_HOME: /app/model_cache
+    secrets:
+      - api_db_password
+      - api_jwt_secret
     volumes:
       - ./data/raw:/app/data/raw:ro
       - ./reports:/app/reports:ro
+      - huggingface_cache:/app/model_cache
     ports: ["127.0.0.1:8000:8000"]
     depends_on:
       postgres: {condition: service_healthy}
@@ -91,25 +97,56 @@ services:
     restart: unless-stopped
   ui:
     build: {context: ., dockerfile: Dockerfile.ui}
-    env_file: .env
-    environment: {ENVIRONMENT: local, API_BASE_URL: http://api:8000}
-    ports: ["8501:8501"]
+    environment:
+      ENVIRONMENT: local
+      API_BASE_URL: http://api:8000
+      PYTHONPATH: /app
+      HOME: /tmp
+    ports: ["${UI_BIND_ADDRESS:-127.0.0.1}:${UI_PORT:-8501}:8501"]
     depends_on:
       api: {condition: service_healthy}
     restart: unless-stopped
   ollama:
     image: ollama/ollama:latest
     profiles: ["llm"]
+    environment:
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_MAX_LOADED_MODELS: "1"
+      OLLAMA_MAX_QUEUE: "2"
+      OLLAMA_CONTEXT_LENGTH: "2048"
+      OLLAMA_KEEP_ALIVE: "1m"
+    mem_limit: 3g
     volumes: [ollama_data:/root/.ollama]
     ports: ["127.0.0.1:11434:11434"]
+    healthcheck:
+      test: ["CMD", "ollama", "show", "${MODEL_NAME:-qwen2.5:3b}"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
     restart: unless-stopped
+
+
   airflow-init:
     <<: *airflow-common
     command: >
-      bash -c "airflow db migrate &&
-      (airflow users create --username \"${AIRFLOW_ADMIN_USER:-airflow}\" 
-      --password \"${AIRFLOW_ADMIN_PASSWORD}\" --firstname Platform
-      --lastname Admin --role Admin --email airflow-admin@example.local || true)"
+      bash -c "
+      set -euo pipefail;
+      airflow db migrate;
+      users_json=$$(airflow users list -o json);
+      user_exists=$$(printf '%s' \"$$users_json\" | python -c 'import json, os, sys; users=json.load(sys.stdin); print(str(any(user.get(\"username\") == os.environ[\"AIRFLOW_ADMIN_USER\"] for user in users)).lower())');
+      if [ \"$$user_exists\" = \"true\" ]; then
+        echo 'Configured Airflow admin already exists; skipping creation.';
+      else
+        airflow users create
+          --username \"$$AIRFLOW_ADMIN_USER\"
+          --password \"$$AIRFLOW_ADMIN_PASSWORD\"
+          --firstname Platform
+          --lastname Admin
+          --role Admin
+          --email airflow-admin@example.local;
+      fi
+      "
     restart: "no"
   airflow-webserver:
     <<: *airflow-common
@@ -118,8 +155,26 @@ services:
     restart: unless-stopped
   airflow-scheduler:
     <<: *airflow-common
+    secrets:
+      - healthcare_loader_password
+      - healthcare_dbt_password
     command: scheduler
     restart: unless-stopped
 volumes:
   postgres_data:
   ollama_data:
+  huggingface_cache:
+  warehouse_reports:
+  model_candidates:
+
+# File-backed secrets are supplied outside the repository for orchestration.
+secrets:
+  healthcare_loader_password:
+    file: "${WAREHOUSE_SECRETS_DIR:-/nonexistent/healthcare-warehouse-secrets}/healthcare_loader_password"
+  healthcare_dbt_password:
+    file: "${WAREHOUSE_SECRETS_DIR:-/nonexistent/healthcare-warehouse-secrets}/healthcare_dbt_password"
+
+  api_db_password:
+    file: "${PLATFORM_SECRETS_DIR:-/nonexistent/healthcare-platform-secrets}/api_db_password"
+  api_jwt_secret:
+    file: "${PLATFORM_SECRETS_DIR:-/nonexistent/healthcare-platform-secrets}/api_jwt_secret"

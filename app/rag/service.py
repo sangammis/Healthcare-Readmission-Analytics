@@ -7,12 +7,15 @@ import hashlib
 import json
 
 import psycopg
-import requests
 from pgvector.psycopg import register_vector
 from sentence_transformers import CrossEncoder, SentenceTransformer
 
 from app.config import get_settings
-from app.prompts import RAG_PROMPT_VERSION, build_rag_prompt
+from app.ollama import OllamaError, generate_structured
+from app.prompts import build_structured_rag_prompt
+from app.rag.contract import (
+    RAG_CONTRACT_VERSION, INSUFFICIENT_MESSAGE, RagOutput, parse_output, structured_context,
+)
 
 # sql/platform/002_knowledge.sql stores VECTOR(384). Keep this explicit until
 # a versioned migration supports a different embedding dimension.
@@ -21,7 +24,12 @@ DATABASE_EMBEDDING_DIMENSIONS = 384
 
 @lru_cache(maxsize=1)
 def _embedding_model():
-    model = SentenceTransformer(get_settings().embedding_model, device="cpu")
+    try:
+        model = SentenceTransformer(get_settings().embedding_model, device="cpu",
+                                    local_files_only=True, trust_remote_code=False)
+    except (OSError, ValueError, RuntimeError):
+        raise OllamaError(503, "The required local embedding model is not cached. "
+                          "Provision the approved model cache before enabling RAG.") from None
     actual_dimensions = model.get_sentence_embedding_dimension()
     if actual_dimensions != DATABASE_EMBEDDING_DIMENSIONS:
         raise RuntimeError(
@@ -36,7 +44,11 @@ def _embedding_model():
 @lru_cache(maxsize=1)
 def _reranker_model():
     settings = get_settings()
-    return CrossEncoder(settings.reranker_model, device="cpu")
+    try:
+        return CrossEncoder(settings.reranker_model, device="cpu",
+                            local_files_only=True, trust_remote_code=False)
+    except (OSError, ValueError, RuntimeError):
+        raise OllamaError(503, "The required local reranker model is not cached.") from None
 
 
 def chunk_text(text: str, chunk_words: int = 450, overlap_words: int = 60) -> list[str]:
@@ -89,13 +101,13 @@ def ingest_document(path: str | Path) -> int:
         with connection.cursor() as cursor:
             # Re-ingesting a changed file at the same path replaces its old chunks.
             cursor.execute(
-                "DELETE FROM knowledge_chunks WHERE source_path = %s",
+                "DELETE FROM public.knowledge_chunks WHERE source_path = %s",
                 (source_path,),
             )
             for index, (chunk, vector) in enumerate(zip(chunks, vectors)):
                 cursor.execute(
                     """
-                    INSERT INTO knowledge_chunks
+                    INSERT INTO public.knowledge_chunks
                       (source_name, source_path, chunk_index, content, metadata, embedding)
                     VALUES (%s, %s, %s, %s, %s::jsonb, %s)
                     """,
@@ -126,12 +138,12 @@ def retrieve_chunks(question: str, top_k: int = 5) -> list[dict]:
     sql = """
     WITH vector_hits AS (
       SELECT chunk_id, ROW_NUMBER() OVER (ORDER BY embedding <=> %s) AS rank
-      FROM knowledge_chunks ORDER BY embedding <=> %s LIMIT %s
+      FROM public.knowledge_chunks ORDER BY embedding <=> %s LIMIT %s
     ), text_hits AS (
       SELECT chunk_id, ROW_NUMBER() OVER (
         ORDER BY ts_rank_cd(search_vector, plainto_tsquery('english', %s)) DESC
       ) AS rank
-      FROM knowledge_chunks
+      FROM public.knowledge_chunks
       WHERE search_vector @@ plainto_tsquery('english', %s)
       LIMIT %s
     ), fused AS (
@@ -140,11 +152,11 @@ def retrieve_chunks(question: str, top_k: int = 5) -> list[dict]:
       SELECT chunk_id, 1.0 / (60 + rank) AS score FROM text_hits
     )
     SELECT k.source_name, k.chunk_index, k.content, SUM(f.score) AS score
-    FROM fused f JOIN knowledge_chunks k USING (chunk_id)
+    FROM fused f JOIN public.knowledge_chunks k USING (chunk_id)
     GROUP BY k.chunk_id, k.source_name, k.chunk_index, k.content
     ORDER BY score DESC LIMIT %s
     """
-    with psycopg.connect(**settings.database_connection_kwargs()) as connection:
+    with psycopg.connect(**settings.api_database_connection_kwargs()) as connection:
         register_vector(connection)
         with connection.cursor() as cursor:
             cursor.execute(
@@ -178,32 +190,17 @@ def retrieve_chunks(question: str, top_k: int = 5) -> list[dict]:
 def ask_knowledge(question: str) -> dict:
     settings = get_settings()
     chunks = retrieve_chunks(question)
-    if not chunks:
-        return {
-            "answer": "I could not find supporting material in the approved knowledge base.",
-            "citations": [],
-        }
-    context = "\n\n".join(
-        f"[{item['source']}#{item['chunk']}] {item['content']}"
-        for item in chunks
-    )
-    prompt = build_rag_prompt(question, context)
-    response = requests.post(
-        f"{settings.ollama_base_url.rstrip('/')}/api/generate",
-        json={"model": settings.model_name, "prompt": prompt, "stream": False},
-        timeout=120,
-    )
-    response.raise_for_status()
-    payload = response.json()
+    context, sources = structured_context(chunks)
+    if not sources:
+        return {"answer": INSUFFICIENT_MESSAGE, "citations": []}
+    prompt = build_structured_rag_prompt(question, context)
+    payload = generate_structured(prompt, settings, RagOutput.model_json_schema())
+    result = parse_output(payload.get("response"), sources)
     return {
-        "answer": payload.get("response", "").strip(),
-        "citations": [
-            {"source": item["source"], "chunk": item["chunk"]}
-            for item in chunks
-        ],
+        **result,
         "llm_metrics": {
             "model": settings.model_name,
-            "prompt_version": RAG_PROMPT_VERSION,
+            "prompt_version": RAG_CONTRACT_VERSION,
             "prompt_tokens": payload.get("prompt_eval_count"),
             "completion_tokens": payload.get("eval_count"),
             "total_duration_ms": (

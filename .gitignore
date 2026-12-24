@@ -52,3 +52,15 @@ dbt/dbt_packages/
 airflow/logs/
 airflow/airflow.cfg
 airflow/webserver_config.py
+
+# Local audit environments, private credentials and tool state
+.venv-*/
+airflow/dbt_profiles/.user.yml
+*.pem
+*.key
+*.p12
+*.pfx
+*.dump
+*.backup
+secrets/
+.private/

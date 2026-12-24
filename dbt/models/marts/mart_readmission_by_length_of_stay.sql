@@ -1,4 +1,4 @@
-{{ config(materialized='table') }}
+{{ config(materialized='table', grants=mart_grants()) }}
 
 select
     length_of_stay_days,

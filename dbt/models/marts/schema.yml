@@ -43,3 +43,16 @@ models:
         tests: [not_null]
       - name: early_readmission_rate
         tests: [not_null]
+
+  - name: mart_readmission_overall
+    description: >
+      One unsuppressed aggregate row. Total counts raw records. Eligible
+      encounters have a staging encounter ID and recognized outcome. Average
+      stay uses eligible encounters with a known stay.
+    columns:
+      - name: total_encounters
+        tests: [not_null]
+      - name: eligible_encounters
+        tests: [not_null]
+      - name: early_readmission_encounters
+        tests: [not_null]

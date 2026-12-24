@@ -44,6 +44,26 @@ NON_NEGATIVE_COUNT_COLUMNS = {
     "number_outpatient", "number_emergency", "number_inpatient",
 }
 POSITIVE_COUNT_COLUMNS = {"time_in_hospital", "number_diagnoses"}
+MISSING_TEXT_MARKERS = frozenset({"", "?"})
+# Default string NA tokens used by the training pd.read_csv call.
+TRAINING_CSV_NA_VALUES = frozenset({
+    "", "#N/A", "#N/A N/A", "#NA", "-1.#IND", "-1.#QNAN", "-NaN", "-nan",
+    "1.#IND", "1.#QNAN", "<NA>", "N/A", "NA", "NULL", "NaN", "None",
+    "n/a", "nan", "null",
+})
+
+
+def normalize_feature_value(value):
+    """Mirror CSV NA recognition followed by training text normalization."""
+    if isinstance(value, str):
+        # read_csv recognizes exact tokens before normalize_missing_values
+        # strips whitespace. Padded tokens remain text after stripping.
+        if value in TRAINING_CSV_NA_VALUES:
+            return float("nan")
+        value = value.strip()
+        if value in MISSING_TEXT_MARKERS:
+            return float("nan")
+    return value
 
 
 def normalize_missing_values(frame: pd.DataFrame) -> pd.DataFrame:
@@ -52,7 +72,7 @@ def normalize_missing_values(frame: pd.DataFrame) -> pd.DataFrame:
     text_columns = result.select_dtypes(include=["object", "string"]).columns
     for column in text_columns:
         values = result[column].astype("string").str.strip()
-        result[column] = values.mask(values.isin(["", "?"]), pd.NA)
+        result[column] = values.mask(values.isin(MISSING_TEXT_MARKERS), pd.NA)
     return result
 
 

@@ -32,10 +32,12 @@ def test_metrics_include_imbalance_aware_measures_and_confusion_counts():
 
 
 def test_passive_aggressive_classifier_is_trainable():
-    from sklearn.linear_model import PassiveAggressiveClassifier
+    from sklearn.linear_model import SGDClassifier
 
     model = build_models(pd.Series([0, 0, 1, 1]))["Passive Aggressive"]
-    assert isinstance(model, PassiveAggressiveClassifier)
+    assert isinstance(model, SGDClassifier)
+    assert model.loss == "hinge"
+    assert model.learning_rate == "pa1"
     model.fit(np.array([[0.0], [1.0], [2.0], [3.0]]), np.array([0, 0, 1, 1]))
     assert model.n_iter_ > 0
 

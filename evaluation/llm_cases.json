@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "rag": [
+    {
+      "id": "rag-target",
+      "question": "Which source label maps to the positive target?",
+      "expected_sources": ["data_contract"],
+      "rubric": "The <30 label maps to 1."
+    },
+    {
+      "id": "rag-timing",
+      "question": "At what point is the model intended to make a prediction?",
+      "expected_sources": ["data_contract"],
+      "rubric": "At discharge, for retrospective research."
+    },
+    {
+      "id": "rag-split",
+      "question": "How are encounters from the same patient partitioned?",
+      "expected_sources": ["model_benchmark"],
+      "rubric": "Partitions are grouped by patient with no overlap."
+    },
+    {
+      "id": "rag-dag",
+      "question": "Does the refresh DAG run on a schedule?",
+      "expected_sources": ["airflow"],
+      "rubric": "It is manually triggered and has no schedule."
+    },
+    {
+      "id": "rag-shap",
+      "question": "Do SHAP values establish clinical causality?",
+      "expected_sources": ["model_benchmark"],
+      "rubric": "SHAP describes associations and does not establish causality."
+    },
+    {
+      "id": "rag-context",
+      "question": "What is the retrieved text character cap?",
+      "expected_sources": ["llm_rag"],
+      "rubric": "The documented cap is 3,600 characters."
+    }
+  ],
+  "analytics_fixture": {
+    "description": "Synthetic aggregate rows for offline result scoring only.",
+    "age": [
+      {"age_band": "40-50", "eligible_encounters": 100, "early_readmission_encounters": 10},
+      {"age_band": "60-70", "eligible_encounters": 200, "early_readmission_encounters": 30}
+    ],
+    "gender": [
+      {"gender": "F", "eligible_encounters": 120},
+      {"gender": "M", "eligible_encounters": 180}
+    ]
+  },
+  "analytics": [
+    {
+      "id": "analytics-age-counts",
+      "question": "Show eligible encounters by age band.",
+      "expected_rows": [
+        {"age_band": "40-50", "eligible_encounters": 100},
+        {"age_band": "60-70", "eligible_encounters": 200}
+      ]
+    },
+    {
+      "id": "analytics-largest-age",
+      "question": "Which age band has the most eligible encounters?",
+      "expected_rows": [{"age_band": "60-70", "eligible_encounters": 200}]
+    },
+    {
+      "id": "analytics-positive-counts",
+      "question": "Show early readmission counts by age band.",
+      "expected_rows": [
+        {"age_band": "40-50", "early_readmission_encounters": 10},
+        {"age_band": "60-70", "early_readmission_encounters": 30}
+      ]
+    },
+    {
+      "id": "analytics-gender",
+      "question": "Show eligible encounters by gender.",
+      "expected_rows": [
+        {"gender": "F", "eligible_encounters": 120},
+        {"gender": "M", "eligible_encounters": 180}
+      ]
+    }
+  ]
+}

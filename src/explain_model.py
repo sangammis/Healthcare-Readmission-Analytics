@@ -44,6 +44,9 @@ def explain_model(
         n=min(background_size, len(features)),
         random_state=21,
     )
+    # Convert pandas nullable values (pd.NA) to NumPy-compatible NaN.
+    sample = sample.astype(object).where(pd.notna(sample), np.nan)
+    background = background.astype(object).where(pd.notna(background), np.nan)
     sample_matrix = preprocessor.transform(sample)
     background_matrix = preprocessor.transform(background)
     feature_names = list(preprocessor.get_feature_names_out())
@@ -65,7 +68,7 @@ def explain_model(
         )
         explanation = explainer(
             sample_matrix,
-            max_evals=min(200, 2 * sample_matrix.shape[1] + 1),
+            max_evals=2 * sample_matrix.shape[1] + 1,
         )
         values = explanation.values
         method = "PermutationExplainer"

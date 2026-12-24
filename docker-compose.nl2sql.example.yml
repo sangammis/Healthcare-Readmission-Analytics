@@ -1,0 +1,14 @@
+# Optional future override. Requires separate security approval and query secret.
+# Never include in the default deployment.
+services:
+  api:
+    environment:
+      ENABLE_NL2SQL: "true"
+      QUERY_DB_PASSWORD_FILE: /run/secrets/query_db_password
+    secrets:
+      - api_db_password
+      - api_jwt_secret
+      - query_db_password
+secrets:
+  query_db_password:
+    file: "${PLATFORM_SECRETS_DIR:-/nonexistent/healthcare-platform-secrets}/query_db_password"

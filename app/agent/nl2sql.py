@@ -2,16 +2,23 @@
 from __future__ import annotations
 
 from typing import TypedDict, Any
+from contextlib import contextmanager
 
 import psycopg
-import requests
 import sqlglot
 from fastapi.encoders import jsonable_encoder
 from langgraph.graph import END, StateGraph
 from sqlglot import exp
+from sqlglot.optimizer.scope import Scope, traverse_scope
 
 from app.config import get_settings
+from app.ollama import generate
 from app.prompts import NL2SQL_PROMPT_VERSION, build_nl2sql_prompt
+
+APPROVED_TABLES = {
+    "mart_readmission_kpis", "mart_readmission_by_age", "mart_readmission_by_gender",
+    "mart_readmission_by_race", "mart_readmission_by_length_of_stay",
+}
 
 ALLOWED_FUNCTIONS = {
     "COUNT", "SUM", "AVG", "MIN", "MAX", "ROUND", "COALESCE",
@@ -33,7 +40,7 @@ class QueryState(TypedDict, total=False):
 
 def _allowed_tables() -> set[str]:
     raw = get_settings().nl2sql_allowed_tables
-    return {name.strip().lower() for name in raw.split(",") if name.strip()}
+    return {name.strip().lower() for name in raw.split(",") if name.strip()} & APPROVED_TABLES
 
 
 def validate_sql(
@@ -43,42 +50,67 @@ def validate_sql(
     allowed_schema: str = "analytics",
 ) -> str:
     """Validate one SELECT against a strict table/schema/function allowlist."""
-    if not sql or not sql.strip():
+    if not sql or not sql.strip() or len(sql) > 10000:
         raise ValueError("The generated SQL query is empty")
-    statements = sqlglot.parse(sql, read="postgres")
+    try:
+        statements = sqlglot.parse(sql, read="postgres")
+    except sqlglot.errors.SqlglotError:
+        raise ValueError("Invalid SQL syntax") from None
     if len(statements) != 1 or statements[0] is None:
         raise ValueError("Exactly one SQL statement is required")
 
     tree = statements[0]
     if not isinstance(tree, exp.Select):
         raise ValueError("Only read-only SELECT statements are permitted")
-    if tree.args.get("into") is not None:
+    if any(tree.find_all(exp.Into)):
         raise ValueError("SELECT INTO is not permitted")
-    if tree.args.get("locks"):
+    if any(tree.find_all(exp.Lock)):
         raise ValueError("Row-locking clauses are not permitted")
+    if any(node.comments for node in tree.walk()):
+        raise ValueError("SQL comments are not permitted")
+    if any(with_node.args.get("recursive") for with_node in tree.find_all(exp.With)):
+        raise ValueError("Recursive CTEs are not permitted")
 
-    approved = {name.lower() for name in allowed_tables}
-    cte_names = {
-        cte.alias_or_name.lower()
-        for cte in tree.find_all(exp.CTE)
-        if cte.alias_or_name
-    }
+    if any(isinstance(node, (exp.Insert, exp.Update, exp.Delete, exp.Create, exp.Drop,
+                             exp.Alter, exp.Merge, exp.Command)) for node in tree.walk()):
+        raise ValueError("Data modification is not permitted")
+    approved = {name.lower() for name in allowed_tables} & APPROVED_TABLES
     physical_tables = []
-    for table in tree.find_all(exp.Table):
-        if table.name.lower() in cte_names:
+    seen_tables = set()
+    try:
+        scopes = traverse_scope(tree)
+        sources = [pair for scope in scopes for pair in scope.selected_sources.values()]
+    except sqlglot.errors.OptimizeError:
+        raise ValueError("Invalid query scope") from None
+    for table, source in sources:
+        if not isinstance(table, exp.Table):
             continue
+        seen_tables.add(id(table))
+        if isinstance(source, Scope):
+            if table.db or table.catalog:
+                raise ValueError("Invalid CTE reference")
+            continue
+        if not isinstance(source, exp.Table) or not isinstance(table.this, exp.Identifier):
+            raise ValueError("Only approved physical tables are permitted")
         if table.catalog:
             raise ValueError("Cross-database table references are not permitted")
-        if table.db and table.db.lower() != allowed_schema.lower():
+        if not table.db or table.db != allowed_schema:
             raise ValueError("Query references a schema outside the approved analytics schema")
-        if table.name.lower() not in approved:
+        if table.name not in approved:
             raise ValueError("Query references a table outside the approved analytics allowlist")
         physical_tables.append(table)
+    if any(id(table) not in seen_tables for table in tree.find_all(exp.Table)):
+        raise ValueError("Unresolved table reference")
 
     if not physical_tables:
         raise ValueError("Query must read from an approved analytics table")
 
     for function in tree.find_all(exp.Func):
+        # SQLGlot represents the SQL EXISTS predicate as a Func.
+        if isinstance(function, exp.Exists):
+            continue
+        if isinstance(function.parent, exp.Dot):
+            raise ValueError("Schema-qualified functions are not permitted")
         name = (
             function.name if isinstance(function, exp.Anonymous)
             else function.sql_name()
@@ -99,25 +131,36 @@ def validate_sql(
     return tree.sql(dialect="postgres")
 
 
+@contextmanager
+def query_cursor(settings):
+    """Never reuse the API or operator connection for generated SQL."""
+    if settings.nl2sql_schema != "analytics":
+        raise ValueError("Invalid analytics schema")
+    with psycopg.connect(**settings.query_database_connection_kwargs()) as connection:
+        with connection.cursor() as cursor:
+            cursor.execute("SET TRANSACTION READ ONLY")
+            cursor.execute("SET LOCAL ROLE healthcare_nl2sql_reader")
+            cursor.execute("SET LOCAL statement_timeout = '5000ms'")
+            cursor.execute("SET LOCAL search_path TO analytics, pg_catalog")
+            yield cursor
+
+
 def _schema_node(state: QueryState) -> QueryState:
     settings = get_settings()
     allowed = _allowed_tables()
     schema_name = settings.nl2sql_schema
     if not allowed:
         return {"error": "No NL-to-SQL tables are configured."}
-    with psycopg.connect(**settings.database_connection_kwargs()) as connection:
-        with connection.cursor() as cursor:
-            cursor.execute("SET LOCAL ROLE healthcare_nl2sql_reader")
-            cursor.execute(
-                """
-                SELECT table_name, column_name, data_type
-                FROM information_schema.columns
-                WHERE table_schema = %s AND table_name = ANY(%s)
-                ORDER BY table_name, ordinal_position
-                """,
-                (schema_name, sorted(allowed)),
-            )
-            rows = cursor.fetchall()
+    with query_cursor(settings) as cursor:
+        cursor.execute(
+            """
+            SELECT table_name, column_name, data_type
+            FROM information_schema.columns
+            WHERE table_schema = %s AND table_name = ANY(%s)
+            ORDER BY table_name, ordinal_position
+            """, (schema_name, sorted(allowed)),
+        )
+        rows = cursor.fetchall()
     if not rows:
         return {
             "error": (
@@ -140,13 +183,7 @@ def _generate_node(state: QueryState) -> QueryState:
         state["question"],
         state.get("validation_error", "none"),
     )
-    response = requests.post(
-        f"{settings.ollama_base_url.rstrip('/')}/api/generate",
-        json={"model": settings.model_name, "prompt": prompt, "stream": False},
-        timeout=90,
-    )
-    response.raise_for_status()
-    payload = response.json()
+    payload = generate(prompt, settings)
     return {
         "sql": payload.get("response", "").strip(),
         "llm_metrics": {
@@ -188,17 +225,11 @@ def _route_validation(state: QueryState) -> str:
 
 def _execute_node(state: QueryState) -> QueryState:
     settings = get_settings()
-    schema_name = settings.nl2sql_schema.replace('"', '""')
-    with psycopg.connect(**settings.database_connection_kwargs()) as connection:
-        with connection.cursor() as cursor:
-            # This must be the first statement in the transaction.
-            cursor.execute("SET TRANSACTION READ ONLY")
-            cursor.execute("SET LOCAL ROLE healthcare_nl2sql_reader")
-            cursor.execute("SET LOCAL statement_timeout = '5000ms'")
-            cursor.execute(f'SET LOCAL search_path TO "{schema_name}"')
-            cursor.execute(state["sql"])
-            columns = [item.name for item in cursor.description]
-            rows = cursor.fetchmany(501)
+    safe_sql = validate_sql(state["sql"], _allowed_tables(), allowed_schema=settings.nl2sql_schema)
+    with query_cursor(settings) as cursor:
+        cursor.execute(safe_sql)
+        columns = [item.name for item in cursor.description]
+        rows = cursor.fetchmany(501)
     safe_rows = [
         jsonable_encoder(dict(zip(columns, row)))
         for row in rows[:500]
@@ -235,6 +266,8 @@ def build_query_graph():
 
 
 def run_nl2sql(question: str) -> dict[str, Any]:
+    if not get_settings().enable_nl2sql:
+        raise RuntimeError("NL-to-SQL is disabled")
     if not question.strip() or len(question) > 1500:
         raise ValueError("Question must contain between 1 and 1500 characters")
     result = build_query_graph().invoke({"question": question, "retry_count": 0})

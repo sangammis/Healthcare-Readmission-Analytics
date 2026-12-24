@@ -1,7 +1,8 @@
 version: 2
 sources:
   - name: raw
-    schema: public
+    schema: "{{ var('raw_source_schema', 'raw') }}"
     tables:
       - name: raw_diabetes_encounters
+        identifier: "{{ var('raw_source_table', 'raw_diabetes_encounters') }}"
         description: Raw source CSV loaded without business transformations.

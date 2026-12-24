@@ -1,4 +1,4 @@
-{{ config(materialized='table') }}
+{{ config(materialized='table', grants=mart_grants()) }}
 
 select
     coalesce(age_band, 'Unknown') as age_band,

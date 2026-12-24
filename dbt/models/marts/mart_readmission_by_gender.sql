@@ -1,4 +1,4 @@
-{{ config(materialized='table') }}
+{{ config(materialized='table', grants=mart_grants()) }}
 
 select
     coalesce(gender, 'Unknown') as gender,

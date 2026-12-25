@@ -13,7 +13,7 @@ resource "aws_vpc" "main" {
   cidr_block           = var.vpc_cidr
   enable_dns_hostnames = true
   enable_dns_support   = true
-  tags = { Name = "${var.project_name}-${var.environment}" }
+  tags                 = { Name = "${var.project_name}-${var.environment}" }
 }
 resource "aws_internet_gateway" "main" {
   vpc_id = aws_vpc.main.id
@@ -24,14 +24,14 @@ resource "aws_subnet" "public" {
   availability_zone       = data.aws_availability_zones.available.names[count.index]
   cidr_block              = cidrsubnet(var.vpc_cidr, 8, count.index + 1)
   map_public_ip_on_launch = true
-  tags = { Name = "${var.project_name}-public-${count.index + 1}" }
+  tags                    = { Name = "${var.project_name}-public-${count.index + 1}" }
 }
 resource "aws_subnet" "private" {
   count             = 2
   vpc_id            = aws_vpc.main.id
   availability_zone = data.aws_availability_zones.available.names[count.index]
   cidr_block        = cidrsubnet(var.vpc_cidr, 8, count.index + 11)
-  tags = { Name = "${var.project_name}-private-${count.index + 1}" }
+  tags              = { Name = "${var.project_name}-private-${count.index + 1}" }
 }
 resource "aws_route_table" "public" {
   vpc_id = aws_vpc.main.id
@@ -157,25 +157,25 @@ resource "aws_secretsmanager_secret_version" "jwt" {
   secret_string = random_password.jwt.result
 }
 resource "aws_db_instance" "main" {
-  identifier                  = "${var.project_name}-${var.environment}"
-  engine                      = "postgres"
-  engine_version              = "16.6"
-  instance_class              = var.db_instance_class
-  allocated_storage           = var.db_allocated_storage
-  max_allocated_storage       = 100
-  db_name                     = var.db_name
-  username                    = var.db_username
-  password                    = random_password.db.result
-  db_subnet_group_name        = aws_db_subnet_group.main.name
-  vpc_security_group_ids      = [aws_security_group.db.id]
-  publicly_accessible         = false
-  storage_encrypted           = true
-  backup_retention_period     = 7
-  deletion_protection         = var.enable_deletion_protection
-  skip_final_snapshot         = !var.enable_deletion_protection
-  auto_minor_version_upgrade  = true
-  apply_immediately           = false
-  tags = { Name = "${var.project_name}-${var.environment}" }
+  identifier                 = "${var.project_name}-${var.environment}"
+  engine                     = "postgres"
+  engine_version             = "16.6"
+  instance_class             = var.db_instance_class
+  allocated_storage          = var.db_allocated_storage
+  max_allocated_storage      = 100
+  db_name                    = var.db_name
+  username                   = var.db_username
+  password                   = random_password.db.result
+  db_subnet_group_name       = aws_db_subnet_group.main.name
+  vpc_security_group_ids     = [aws_security_group.db.id]
+  publicly_accessible        = false
+  storage_encrypted          = true
+  backup_retention_period    = 7
+  deletion_protection        = var.enable_deletion_protection
+  skip_final_snapshot        = !var.enable_deletion_protection
+  auto_minor_version_upgrade = true
+  apply_immediately          = false
+  tags                       = { Name = "${var.project_name}-${var.environment}" }
 }
 resource "aws_s3_bucket" "artifacts" {
   bucket_prefix = "${var.project_name}-${var.environment}-"
@@ -232,9 +232,9 @@ resource "aws_iam_role" "execution" {
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
-      Effect = "Allow"
+      Effect    = "Allow"
       Principal = { Service = "ecs-tasks.amazonaws.com" }
-      Action = "sts:AssumeRole"
+      Action    = "sts:AssumeRole"
     }]
   })
 }
@@ -258,9 +258,9 @@ resource "aws_iam_role" "task" {
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
-      Effect = "Allow"
+      Effect    = "Allow"
       Principal = { Service = "ecs-tasks.amazonaws.com" }
-      Action = "sts:AssumeRole"
+      Action    = "sts:AssumeRole"
     }]
   })
 }
@@ -285,14 +285,14 @@ resource "aws_iam_role_policy" "task_s3" {
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
-      Effect   = "Allow"
-      Action   = ["s3:GetObject", "s3:PutObject"]
+      Effect = "Allow"
+      Action = ["s3:GetObject", "s3:PutObject"]
       Resource = [
         "${aws_s3_bucket.artifacts.arn}/datasets/*",
         "${aws_s3_bucket.artifacts.arn}/models/*",
         "${aws_s3_bucket.artifacts.arn}/knowledge/*"
       ]
-    }, {
+      }, {
       Effect   = "Allow"
       Action   = ["s3:ListBucket"]
       Resource = [aws_s3_bucket.artifacts.arn]
@@ -358,9 +358,9 @@ resource "aws_ecs_task_definition" "api" {
   execution_role_arn       = aws_iam_role.execution.arn
   task_role_arn            = aws_iam_role.task.arn
   container_definitions = jsonencode([{
-    name      = "api"
-    image     = "${aws_ecr_repository.api.repository_url}:bootstrap"
-    essential = true
+    name         = "api"
+    image        = "${aws_ecr_repository.api.repository_url}:bootstrap"
+    essential    = true
     portMappings = [{ containerPort = 8000, protocol = "tcp" }]
     environment = [
       { name = "ENVIRONMENT", value = "aws" },
@@ -401,9 +401,9 @@ resource "aws_ecs_task_definition" "ui" {
   execution_role_arn       = aws_iam_role.execution.arn
   task_role_arn            = aws_iam_role.task.arn
   container_definitions = jsonencode([{
-    name      = "ui"
-    image     = "${aws_ecr_repository.ui.repository_url}:bootstrap"
-    essential = true
+    name         = "ui"
+    image        = "${aws_ecr_repository.ui.repository_url}:bootstrap"
+    essential    = true
     portMappings = [{ containerPort = 8501, protocol = "tcp" }]
     environment = [
       { name = "ENVIRONMENT", value = "aws" },
@@ -429,11 +429,11 @@ resource "aws_ecs_task_definition" "ui" {
   }])
 }
 resource "aws_ecs_service" "api" {
-  name            = "api"
-  cluster         = aws_ecs_cluster.main.id
-  task_definition = aws_ecs_task_definition.api.arn
-  desired_count   = var.api_desired_count
-  launch_type     = "FARGATE"
+  name                   = "api"
+  cluster                = aws_ecs_cluster.main.id
+  task_definition        = aws_ecs_task_definition.api.arn
+  desired_count          = var.api_desired_count
+  launch_type            = "FARGATE"
   enable_execute_command = true
   network_configuration {
     subnets          = var.assign_public_ip ? aws_subnet.public[*].id : aws_subnet.private[*].id

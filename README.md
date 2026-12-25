@@ -149,3 +149,7 @@ Use [setup and operations](docs/setup.md) for profiles, feature configuration, r
 Clore, J., Cios, K., DeShazo, J., & Strack, B. (2014). *Diabetes 130-US Hospitals for Years 1999–2008* [Dataset]. UCI Machine Learning Repository. [DOI: 10.24432/C5230J](https://doi.org/10.24432/C5230J).
 
 Dataset license: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). This license does not establish the licensing terms of other repository assets.
+
+## Licensing
+
+Original project code is licensed under the [MIT License](LICENSE). The UCI dataset remains under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); see [dataset attribution](docs/dataset_provenance.md). Third-party materials retain their own licenses.

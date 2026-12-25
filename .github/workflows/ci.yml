@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [development, "feature/**"]
+    branches: [main]
   pull_request:
-    branches: [development, main, "feature/phase-1-data-foundation"]
+    branches: [main]
 
 permissions:
   contents: read
@@ -16,13 +16,25 @@ concurrency:
 jobs:
   test-and-build:
     runs-on: ubuntu-latest
+    # Disposable credentials for the isolated CI service.
+    env:
+      CI_ADMIN_PASSWORD: ci-postgres-only
+      CI_LOADER_PASSWORD: ci-loader-only
+      CI_DBT_PASSWORD: ci-dbt-only
+      CI_API_PASSWORD: ci-api-only
+      CI_QUERY_PASSWORD: ci-query-only
+      PGHOST: localhost
+      PGPORT: "5432"
+      PGDATABASE: healthcare
+      PGUSER: healthcare_app
+      PGPASSWORD: ci-postgres-only
     services:
       postgres:
         image: pgvector/pgvector:pg16
         env:
           POSTGRES_DB: healthcare
           POSTGRES_USER: healthcare_app
-          POSTGRES_PASSWORD: ci-only-not-a-real-secret
+          POSTGRES_PASSWORD: ci-postgres-only
         ports:
           - 5432:5432
         options: >-
@@ -30,6 +42,7 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 10
+
     steps:
       - uses: actions/checkout@v4
 
@@ -38,94 +51,76 @@ jobs:
           python-version: "3.11"
           cache: pip
 
-      - name: Install project and test dependencies
-        run: pip install -r requirements.txt
+      - name: Install test and dbt dependencies
+        run: python -m pip install -r requirements.txt -r requirements-dbt.txt "shap>=0.46,<1"
 
       - name: Run unit tests
         run: python -m pytest -q
 
-      - name: Compile Python modules and Airflow DAG
+      - name: Compile Python modules
         run: python -m compileall -q app src scripts airflow/dags
 
-      - name: Validate exploratory notebook structure
+      - name: Validate notebook structure
         run: python -m json.tool notebooks/01_eda.ipynb > /dev/null
 
-      - name: Validate the complete source dataset
+      - name: Validate source dataset
         run: |
           python scripts/validate_data.py \
             --input data/raw/diabetes_130_raw.csv \
-            --output reports/data_validation.json
+            --output "$RUNNER_TEMP/data_validation.json"
 
-      - name: Upload data validation report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: full-dataset-validation
-          path: reports/data_validation.json
-          if-no-files-found: ignore
-
-      - name: Validate dbt project
+      - name: Prepare CI dbt profile
         run: |
-          pip install -r requirements-dbt.txt
-          mkdir -p ~/.dbt
-          cp dbt/profiles.yml.example ~/.dbt/profiles.yml
-          dbt parse --project-dir dbt --profiles-dir ~/.dbt
-        env:
-          DBT_HOST: localhost
-          DBT_PORT: "5432"
-          DBT_USER: healthcare_app
-          DBT_PASSWORD: ci-only-not-a-real-secret
-          DBT_DBNAME: healthcare
-          DBT_SCHEMA: analytics
+          mkdir -p "$RUNNER_TEMP/dbt-profile"
+          cp dbt/profiles.yml.example "$RUNNER_TEMP/dbt-profile/profiles.yml"
 
-      - name: Apply database migrations and load the complete dataset
-        run: |
-          python scripts/apply_migrations.py
-          python scripts/load_raw_to_postgres.py \
-            --input data/raw/diabetes_130_raw.csv \
-            --table raw_diabetes_encounters
+      - name: Bootstrap isolated warehouse identities and schemas
+        run: psql -X -v ON_ERROR_STOP=1 -f .github/ci/bootstrap.sql
+
+      - name: Load validated raw data as the loader
         env:
           DB_HOST: localhost
           DB_PORT: "5432"
           DB_NAME: healthcare
-          DB_USER: healthcare_app
-          DB_PASSWORD: ci-only-not-a-real-secret
-
-      - name: Build and test dbt staging and aggregate marts
+          DB_USER: healthcare_loader
+          DB_PASSWORD: ${{ env.CI_LOADER_PASSWORD }}
         run: |
-          dbt run --project-dir dbt --profiles-dir ~/.dbt
-          dbt test --project-dir dbt --profiles-dir ~/.dbt
+          python scripts/load_raw_to_postgres.py \
+            --input data/raw/diabetes_130_raw.csv --schema raw \
+            --table raw_diabetes_encounters \
+            --validation-report "$RUNNER_TEMP/data_validation.json"
+
+      - name: Seed existing warehouse objects for ownership migration
         env:
           DBT_HOST: localhost
           DBT_PORT: "5432"
           DBT_USER: healthcare_app
-          DBT_PASSWORD: ci-only-not-a-real-secret
+          DBT_ENV_SECRET_PASSWORD: ${{ env.CI_ADMIN_PASSWORD }}
           DBT_DBNAME: healthcare
           DBT_SCHEMA: analytics
+        run: dbt run --project-dir dbt --profiles-dir "$RUNNER_TEMP/dbt-profile" --exclude mart_readmission_overall
 
-      - name: Verify restricted NL-to-SQL database role
+      - name: Transfer approved warehouse ownership
+        run: psql -X -v ON_ERROR_STOP=1 -f sql/provisioning/002_warehouse_access.sql
+
+      - name: Build and test isolated and production marts as dbt
+        env:
+          DBT_HOST: localhost
+          DBT_PORT: "5432"
+          DBT_USER: healthcare_dbt
+          DBT_ENV_SECRET_PASSWORD: ${{ env.CI_DBT_PASSWORD }}
+          DBT_DBNAME: healthcare
+          DBT_SCHEMA: analytics
         run: |
-          python - <<'PY'
-          import psycopg
-          connection = psycopg.connect(
-              host="localhost", port=5432, dbname="healthcare",
-              user="healthcare_app", password="ci-only-not-a-real-secret"
-          )
-          try:
-              with connection.cursor() as cursor:
-                  cursor.execute("SET ROLE healthcare_nl2sql_reader")
-                  cursor.execute("SELECT COUNT(*) FROM analytics.mart_readmission_kpis")
-                  print("Aggregate mart rows visible to reader role:", cursor.fetchone()[0])
-                  try:
-                      cursor.execute("SELECT COUNT(*) FROM analytics_staging.stg_diabetes_encounters")
-                  except psycopg.errors.InsufficientPrivilege:
-                      connection.rollback()
-                      print("Restricted role correctly denied access to patient-level staging data")
-                  else:
-                      raise SystemExit("ERROR: restricted role unexpectedly accessed staging data")
-          finally:
-              connection.close()
-          PY
+          dbt build --project-dir dbt --profiles-dir "$RUNNER_TEMP/dbt-profile" \
+            --vars '{"validation_namespace":"wh_approved","raw_source_schema":"raw","raw_source_table":"raw_diabetes_encounters"}'
+          dbt build --project-dir dbt --profiles-dir "$RUNNER_TEMP/dbt-profile"
+
+      - name: Provision API and query identities
+        run: psql -X -v ON_ERROR_STOP=1 -f .github/ci/finalize.sql
+
+      - name: Verify restricted service permissions
+        run: python .github/ci/verify_permissions.py
 
       - name: Build API image
         run: docker build -f Dockerfile.api -t healthcare-api:ci .
@@ -133,23 +128,18 @@ jobs:
       - name: Build UI image
         run: docker build -f Dockerfile.ui -t healthcare-ui:ci .
 
-      - name: Build optional Airflow image
+      - name: Build Airflow image
         run: docker build -f Dockerfile.airflow -t healthcare-airflow:ci .
 
-      - name: Validate Docker Compose configuration
-        run: |
-          cp .env.example .env
-          docker compose config --quiet
+      - name: Validate Compose configuration
+        run: docker compose --env-file .env.example config --quiet
 
-      - name: Install Terraform
-        uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: 1.6.6
 
-      - name: Check Terraform formatting
-        run: terraform fmt -recursive infra/aws/terraform
-
-      - name: Validate Terraform configuration
+      - name: Check Terraform formatting and configuration
         run: |
+          terraform fmt -check -recursive infra/aws/terraform
           terraform -chdir=infra/aws/terraform init -backend=false
           terraform -chdir=infra/aws/terraform validate
